@@ -8,9 +8,9 @@ Thank you for your interest in contributing to **LibreGate**!
 - **Go 1.24+**
 - **OpenVPN** (2.5+ recommended)
 - **Linux C/GL build headers** (for Fyne):
-  - Debian / Ubuntu: `sudo apt install libgl1-mesa-dev xorg-dev libxkbcommon-dev`
-  - Fedora: `sudo dnf install mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel`
-  - Arch: `sudo pacman -S libx11 libxcursor libxrandr libxinerama libxi mesa libxkbcommon`
+  - Debian / Ubuntu: `sudo apt install libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev`
+  - Fedora: `sudo dnf install mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel wayland-devel`
+  - Arch: `sudo pacman -S libx11 libxcursor libxrandr libxinerama libxi mesa libxkbcommon wayland`
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`) and Homebrew OpenVPN (`brew install openvpn`)
 
 ## Workflow

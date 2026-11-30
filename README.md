@@ -78,7 +78,7 @@ Download the latest binary for Linux or macOS from the [GitHub Releases](https:/
 
 #### Option B: Build from Source
 
-**Prerequisites:** Go **1.24+** and platform graphics headers (on Linux: `libgl1-mesa-dev xorg-dev libxkbcommon-dev` on Debian/Ubuntu, or `mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel` on Fedora; on macOS: `xcode-select --install`).
+**Prerequisites:** Go **1.24+** and platform graphics headers (on Linux: `libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev` on Debian/Ubuntu, or `mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel wayland-devel` on Fedora; on macOS: `xcode-select --install`).
 
 ```sh
 git clone https://github.com/zrebar/LibreGate.git

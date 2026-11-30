@@ -19,15 +19,15 @@ jobs:
           - name: linux-amd64
             os: ubuntu-latest
             goarch: amd64
-            ext: tar.gz
+            cgo_arch: ""
           - name: darwin-arm64
-            os: macos-14
+            os: macos-latest
             goarch: arm64
-            ext: tar.gz
+            cgo_arch: "-arch arm64"
           - name: darwin-amd64
-            os: macos-13
+            os: macos-latest
             goarch: amd64
-            ext: tar.gz
+            cgo_arch: "-arch x86_64"
 
     steps:
       - name: Checkout repository
@@ -43,11 +43,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
 
       - name: Build release binary
         env:
+          CGO_ENABLED: "1"
           GOARCH: ${{ matrix.goarch }}
+          CGO_CFLAGS: ${{ matrix.cgo_arch }}
+          CGO_LDFLAGS: ${{ matrix.cgo_arch }}
         run: |
           mkdir -p release
           go build -ldflags "-s -w -X main.Version=${{ github.ref_name }}" -o release/libregate ./cmd/libregate
