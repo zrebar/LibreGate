@@ -1,0 +1,29 @@
+# Binaries & build outputs
+/libregate
+/LibreGate
+/dist/
+/build/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.*
+
+# Runtime / VPN temporary files
+*.ovpn
+vpnlist.json
+servers.json
+mgmt.auth
+
+# IDE & Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Release (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-latest
+            goarch: amd64
+            ext: tar.gz
+          - name: darwin-arm64
+            os: macos-14
+            goarch: arm64
+            ext: tar.gz
+          - name: darwin-amd64
+            os: macos-13
+            goarch: amd64
+            ext: tar.gz
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Install Linux GUI build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev
+
+      - name: Build release binary
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p release
+          go build -ldflags "-s -w -X main.Version=${{ github.ref_name }}" -o release/libregate ./cmd/libregate
+          cp README.md LICENSE release/
+          tar -czf "libregate-${{ github.ref_name }}-${{ matrix.name }}.tar.gz" -C release .
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: libregate-${{ github.ref_name }}-${{ matrix.name }}.tar.gz
+          generate_release_notes: true

@@ -1,25 +1,41 @@
 package main
 
 import (
-	"LibreGate/internal/config"
-	"LibreGate/internal/gui"
-	"LibreGate/internal/vpn"
-	vpngate "LibreGate/pkg"
+	"flag"
+	"fmt"
 	"log"
+	"os"
+
+	"github.com/zrebar/LibreGate/internal/config"
+	"github.com/zrebar/LibreGate/internal/gui"
+	"github.com/zrebar/LibreGate/internal/vpn"
+	"github.com/zrebar/LibreGate/pkg/vpngate"
 )
 
+// Version is overridden at build time via -ldflags "-X main.Version=vX.Y.Z".
+var Version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "Print LibreGate version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("LibreGate %s\n", Version)
+		os.Exit(0)
+	}
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("Failed to load config: %v", err)
+		log.Printf("Warning: failed to load config, using defaults: %v", err)
+		cfg = config.Default()
 	}
 
 	client := vpngate.NewClient()
-	fetcher := vpn.NewFetcher(client)
-	connector := vpn.NewConnector(cfg.VPNCommand)
+	store := vpn.NewStore(client)
+	connector := vpn.NewConnector()
 
-	window := gui.NewWindow(fetcher, connector)
-	if err := window.Run(); err != nil {
-		log.Fatalf("Failed to run GUI: %v", err)
+	application := gui.NewApp(cfg, store, connector, Version)
+	if err := application.Run(); err != nil {
+		log.Fatalf("Failed to run LibreGate: %v", err)
 	}
 }

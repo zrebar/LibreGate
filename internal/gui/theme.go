@@ -1,0 +1,152 @@
+package gui
+
+import (
+	"image/color"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/theme"
+
+	"github.com/zrebar/LibreGate/internal/config"
+	"github.com/zrebar/LibreGate/internal/vpn"
+)
+
+// libreTheme provides a refined, modern color palette and spacing for LibreGate.
+type libreTheme struct {
+	base fyne.Theme
+	mode string // config.ThemeSystem, config.ThemeDark, config.ThemeLight
+}
+
+func newLibreTheme(mode string) *libreTheme {
+	return &libreTheme{
+		base: theme.DefaultTheme(),
+		mode: mode,
+	}
+}
+
+func (t *libreTheme) effectiveVariant(v fyne.ThemeVariant) fyne.ThemeVariant {
+	switch t.mode {
+	case config.ThemeDark:
+		return theme.VariantDark
+	case config.ThemeLight:
+		return theme.VariantLight
+	default:
+		return v
+	}
+}
+
+func (t *libreTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) color.Color {
+	v := t.effectiveVariant(variant)
+	if v == theme.VariantLight {
+		switch name {
+		case theme.ColorNameBackground:
+			return color.NRGBA{R: 248, G: 250, B: 252, A: 255} // #F8FAFC
+		case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		case theme.ColorNameInputBackground:
+			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		case theme.ColorNameButton:
+			return color.NRGBA{R: 226, G: 232, B: 240, A: 255} // #E2E8F0
+		case theme.ColorNameHover:
+			return color.NRGBA{R: 226, G: 232, B: 240, A: 180}
+		case theme.ColorNameSelection:
+			return color.NRGBA{R: 37, G: 99, B: 235, A: 35}
+		case theme.ColorNamePrimary:
+			return color.NRGBA{R: 37, G: 99, B: 235, A: 255} // #2563EB
+		case theme.ColorNameSuccess:
+			return color.NRGBA{R: 5, G: 150, B: 105, A: 255} // #059669
+		case theme.ColorNameWarning:
+			return color.NRGBA{R: 217, G: 119, B: 6, A: 255} // #D97706
+		case theme.ColorNameError:
+			return color.NRGBA{R: 220, G: 38, B: 38, A: 255} // #DC2626
+		case theme.ColorNameSeparator:
+			return color.NRGBA{R: 226, G: 232, B: 240, A: 255}
+		case theme.ColorNameForeground:
+			return color.NRGBA{R: 15, G: 23, B: 42, A: 255} // #0F172A
+		case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError, theme.ColorNameForegroundOnSuccess:
+			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		}
+		return t.base.Color(name, v)
+	}
+
+	// Dark theme palette
+	switch name {
+	case theme.ColorNameBackground:
+		return color.NRGBA{R: 15, G: 20, B: 28, A: 255} // #0F141C
+	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+		return color.NRGBA{R: 23, G: 30, B: 42, A: 255} // #171E2A
+	case theme.ColorNameInputBackground:
+		return color.NRGBA{R: 24, G: 32, B: 45, A: 255} // #18202D
+	case theme.ColorNameButton:
+		return color.NRGBA{R: 33, G: 43, B: 59, A: 255} // #212B3B
+	case theme.ColorNameHover:
+		return color.NRGBA{R: 45, G: 58, B: 79, A: 180}
+	case theme.ColorNameSelection:
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 55}
+	case theme.ColorNamePrimary:
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 255} // #3B82F6
+	case theme.ColorNameSuccess:
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // #10B981
+	case theme.ColorNameWarning:
+		return color.NRGBA{R: 245, G: 158, B: 11, A: 255} // #F59E0B
+	case theme.ColorNameError:
+		return color.NRGBA{R: 220, G: 38, B: 38, A: 255} // #DC2626
+	case theme.ColorNameSeparator:
+		return color.NRGBA{R: 36, G: 47, B: 64, A: 255}
+	case theme.ColorNameForeground:
+		return color.NRGBA{R: 241, G: 245, B: 249, A: 255} // #F1F5F9
+	case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError, theme.ColorNameForegroundOnSuccess:
+		return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+	case theme.ColorNamePlaceHolder:
+		return color.NRGBA{R: 148, G: 163, B: 184, A: 255} // #94A3B8
+	}
+	return t.base.Color(name, v)
+}
+
+var (
+	iconStarFilled  = fyne.NewStaticResource("star-filled.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#F59E0B"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>`))
+	iconStarOutline = fyne.NewStaticResource("star-outline.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#64748B"><path d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg>`))
+)
+
+func (t *libreTheme) Font(style fyne.TextStyle) fyne.Resource {
+	return t.base.Font(style)
+}
+
+func (t *libreTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
+	return t.base.Icon(name)
+}
+
+func (t *libreTheme) Size(name fyne.ThemeSizeName) float32 {
+	switch name {
+	case theme.SizeNamePadding:
+		return 5
+	case theme.SizeNameInnerPadding:
+		return 8
+	case theme.SizeNameInputRadius:
+		return 7
+	case theme.SizeNameText:
+		return 13.5
+	case theme.SizeNameSubHeadingText:
+		return 15.5
+	case theme.SizeNameHeadingText:
+		return 18
+	}
+	return t.base.Size(name)
+}
+
+// stateAccentColor returns the semantic indicator color for a VPN connection state.
+func stateAccentColor(state vpn.ConnectionState) color.NRGBA {
+	switch state {
+	case vpn.StateConnected:
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // Emerald
+	case vpn.StateConnecting, vpn.StateReconnecting, vpn.StateDisconnecting:
+		return color.NRGBA{R: 245, G: 158, B: 11, A: 255} // Amber
+	case vpn.StateError:
+		return color.NRGBA{R: 239, G: 68, B: 68, A: 255} // Crimson
+	default:
+		return color.NRGBA{R: 100, G: 116, B: 139, A: 255} // Slate
+	}
+}
+
+func surfaceCardColor() color.Color {
+	return theme.Color(theme.ColorNameOverlayBackground)
+}
