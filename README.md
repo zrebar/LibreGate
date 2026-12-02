@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/icon.png" width="84" alt="LibreGate Logo" />
+<img src="./assets/icon.png" width="100" alt="LibreGate : VPNGate client for Linux and Mac" />
 
 # LibreGate
 
@@ -21,7 +21,7 @@
 
 ## ✨ Overview
 
-**LibreGate** is a lightweight, privacy-focused desktop client written in Go and [Fyne](https://fyne.io/) for connecting to public OpenVPN relays provided by the **VPN Gate Academic Experiment Project** (University of Tsukuba, Japan).
+**LibreGate** is a free and open-source, lightweight, portable, privacy-focused desktop client written in Go and [Fyne](https://fyne.io/) for connecting to public OpenVPN relays provided by the **VPN Gate Academic Experiment Project**, VPNGate & SoftEther (University of Tsukuba, Japan).
 
 Instead of launching detached terminal windows, LibreGate integrates directly with OpenVPN's authenticated local management interface — giving you **real-time connection state**, **live traffic stats**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Disconnect** on both **Linux** and **macOS**.
 
