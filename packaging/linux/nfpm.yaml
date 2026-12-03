@@ -18,6 +18,7 @@ license: "LGPL-3.0-or-later"
 contents:
   - src: "${BINARY_PATH}"
     dst: "/usr/bin/libregate"
+    expand: true
     file_info:
       mode: 0755
 
