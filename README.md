@@ -41,7 +41,7 @@ Cross-Platform, No dependency, no JS, No Electron, and no Python, Portable, **re
 
 ## ⚡ Quick Start
 
-**TLDR**: Just download 1 binary from the releases page for your OS, install OpenVPN once, and click **Quick Connect, you don't beed to read the rest**.
+**TLDR**: Just download 1 binary from the releases page for your OS, install OpenVPN once, and click **Quick Connect, you don't need to read the rest**.
 
 Pick your operating system to get running in under a minute — grab the latest files from [**GitHub Releases**](https://github.com/zrebar/LibreGate/releases/latest):
 
