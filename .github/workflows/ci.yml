@@ -37,7 +37,7 @@ jobs:
             desktop-file-utils appstream
 
       - name: Verify formatting
-        shell: bash
+        if: runner.os == 'Linux'
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then

@@ -1,0 +1,21 @@
+* text=auto
+
+*.go      text eol=lf
+*.mod     text eol=lf
+*.sum     text eol=lf
+*.sh      text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.toml    text eol=lf
+*.json    text eol=lf
+*.xml     text eol=lf
+*.desktop text eol=lf
+*.rb      text eol=lf
+*.md      text eol=lf
+Makefile  text eol=lf
+PKGBUILD  text eol=lf
+
+*.png     binary
+*.ico     binary
+*.icns    binary
+*.svg     text eol=lf
