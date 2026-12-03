@@ -1,19 +1,21 @@
 <div align="center">
 
-<img src="./assets/icon.png" width="100" alt="LibreGate : VPNGate client for Linux and Mac" />
+<img src="./assets/icon.png" width="110" alt="LibreGate — Free & Open Source VPN Client for VPN Gate" />
 
 # LibreGate
 
-**A fast, modern, free & open-source desktop VPN client for [VPN Gate](https://www.vpngate.net/).**
+**Free & Open Source Desktop VPN Client for [VPN Gate](https://www.vpngate.net/)**
+
+*Connect to thousands of public VPN relays worldwide in seconds — lightweight, portable, and built with Go & [Fyne](https://fyne.io/).*
 
 [![CI](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml/badge.svg)](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/zrebar/LibreGate?label=release&color=3B82F6)](https://github.com/zrebar/LibreGate/releases)
+[![Release](https://img.shields.io/github/v/release/zrebar/LibreGate?label=release&color=3B82F6)](https://github.com/zrebar/LibreGate/releases/latest)
 [![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Go Report Card](https://goreportcard.com/badge/github.com/zrebar/LibreGate)](https://goreportcard.com/report/github.com/zrebar/LibreGate)
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPL%20v3-10B981.svg)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS-slate.svg)](#installation)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20BSD-slate.svg)](#-quick-start)
 
-[Features](#-features) • [Screenshots](#-screenshot) • [Installation](#-installation) • [Usage](#-usage) • [Configuration](#-configuration) • [Troubleshooting](#-troubleshooting)
+[Quick Start](#-quick-start) • [Screenshot](#-screenshot) • [Features](#-features) • [All Platforms & Formats](#-installation--packaging) • [Usage](#-usage) • [Configuration](#-configuration) • [Troubleshooting](#-troubleshooting)
 
 </div>
 
@@ -21,14 +23,33 @@
 
 ## ✨ Overview
 
-**LibreGate** is a free and open-source, lightweight, portable, privacy-focused desktop client written in Go and [Fyne](https://fyne.io/) for connecting to public OpenVPN relays provided by the **VPN Gate Academic Experiment Project**, VPNGate & SoftEther (University of Tsukuba, Japan).
+**LibreGate** is a free, open-source, cross-platform desktop client for connecting to public OpenVPN relays provided by the **VPN Gate Academic Experiment Project** (University of Tsukuba, Japan / SoftEther).
 
-Instead of launching detached terminal windows, LibreGate integrates directly with OpenVPN's authenticated local management interface — giving you **real-time connection state**, **live traffic stats**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Disconnect** on both **Linux** and **macOS**.
+Instead of launching detached terminal windows, LibreGate talks directly to OpenVPN's authenticated local management interface — giving you **real-time connection state**, **live download/upload throughput**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Connect & Disconnect** across **Linux**, **macOS**, **Windows**, and **BSD**.
+
+---
+
+## ⚡ Quick Start
+
+Pick your operating system to get running in under a minute — grab the latest files from [**GitHub Releases**](https://github.com/zrebar/LibreGate/releases/latest):
+
+| Platform | Fastest & Easiest Way | OpenVPN Included? |
+| :--- | :--- | :--- |
+| **Debian / Ubuntu / Mint / Pop!_OS** | Download **`.deb`** → `sudo apt install ./libregate-*.deb` | ✅ Auto-installed |
+| **Fedora / RHEL / openSUSE** | Download **`.rpm`** → `sudo dnf install ./libregate-*.rpm` | ✅ Auto-installed |
+| **Arch Linux / Manjaro** | Download **`.pkg.tar.zst`** → `sudo pacman -U ./libregate-*.pkg.tar.zst` | ✅ Auto-installed |
+| **Any Linux (Universal)** | Download **`.AppImage`** → `chmod +x LibreGate-*.AppImage && ./LibreGate-*.AppImage` | Install `openvpn` once |
+| **macOS (Apple Silicon & Intel)** | Download Universal **`.dmg`** (or **`.pkg`**) → drag to **Applications** | `brew install openvpn` |
+| **Windows (64-bit)** | Download **`-setup.exe`** (or portable **`.zip`**) → run installer | `winget install OpenVPNTechnologies.OpenVPN` |
+
+> **Tip:** Once installed, just open **LibreGate**, click **Quick Connect** (or pick any country from the list), and approve the native OS administrator prompt to start your tunnel.
+
+---
 
 ## 📸 Screenshot
 
 <div align="center">
-  <img src="./assets/LibreGate-VPN-Linux.png" alt="LibreGate Modern Desktop Interface" width="900" />
+  <img src="./assets/LibreGate-VPN-Linux.png" alt="LibreGate Desktop VPN Client Interface" width="900" />
 </div>
 
 ---
@@ -37,48 +58,132 @@ Instead of launching detached terminal windows, LibreGate integrates directly wi
 
 | Category | Capabilities |
 | :--- | :--- |
-| **Always-Visible Status** | Persistent top status card with live state badge (`Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Error`), session timer, tunnel/public IP, and live download/upload throughput. |
-| **1-Click Connect & Disconnect** | **Quick Connect** automatically picks the best-ranked server. Disconnect cleanly from the top status bar, the active server row, or the OS system tray — without a second password prompt. |
-| **Search, Filter & Sort** | Instant search across country, country code, hostname, IP, and operator. Filter by **Country**, **Protocol** (`TCP` / `UDP`), or **Favorites**. Sort by **Score**, **Speed**, **Ping**, **Country**, **Sessions**, or **Uptime** (asc/desc & clickable headers). |
-| **Native OS Integration** | Uses native privilege elevation (`pkexec` on Linux; native Touch ID / Administrator dialog via `osascript` on macOS) and OS system tray support. |
-| **Modern OpenVPN Ready** | Built-in cipher compatibility (`AES-128-CBC` negotiation) for OpenVPN 2.5, 2.6, and 2.7+, plus automatic Apple Silicon & Intel Homebrew binary detection. |
-| **Power-User Tools** | Star favorite servers, view live **OpenVPN Connection Logs** inside the app, inspect server details (operator, uptime, log policy), copy IPs, export `.ovpn` profiles, and switch between **System / Dark / Light** themes. |
-| **Clean & Safe Lifecycle** | Automatically disconnects active tunnels when closing the app and stores config/cache strictly in standard OS directories (never pollutes your working directory). |
+| **Always-Visible Status Bar** | Persistent top status bar with live state badge (`Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Error`), session timer, tunnel & verified public IP, and live download/upload speed. |
+| **1-Click Connect & Disconnect** | **Quick Connect** automatically selects the best-ranked relay. Disconnect cleanly from the top bar, active server row, or OS system tray — without a second password prompt. |
+| **Instant Search, Filter & Sort** | Filter servers by **Country**, **Protocol** (`TCP` / `UDP`), **Favorites**, or instant keyword search (country, code, hostname, IP, operator). Sort by **Score**, **Speed**, **Ping**, **Country**, **Sessions**, or **Uptime**. |
+| **True Cross-Platform Native Integration** | Native privilege elevation on every OS (`pkexec` on Linux, Touch ID / Administrator prompt via `osascript` on macOS, UAC on Windows, `pkexec`/`doas` on BSD) plus OS system tray support. |
+| **Modern OpenVPN Ready** | Built-in cipher negotiation (`AES-128-CBC` + modern AEAD ciphers) for OpenVPN 2.5, 2.6, and 2.7+, automatic Homebrew path detection on Apple Silicon & Intel Macs, and Flatpak host bridging. |
+| **Power-User Tools** | Star favorite servers, stream live **OpenVPN Logs** in-app, inspect server details (operator, uptime, log policy), copy IPs, export `.ovpn` files, and choose **System / Dark / Light** themes. |
+| **Clean & Safe Lifecycle** | Automatically disconnects active tunnels on exit and stores config/cache exclusively in standard OS directories with strict `0700`/`0600` permissions. |
 
 ---
 
-## 📦 Installation
+## 📦 Installation & Packaging
 
-### 1. Install OpenVPN
+All prebuilt binaries, installers, packages, and `SHA256SUMS.txt` are published on [**GitHub Releases**](https://github.com/zrebar/LibreGate/releases/latest).
 
-LibreGate uses your system's `openvpn` binary to establish secure tunnels.
+### 🐧 Linux (`amd64` & `arm64`)
 
-- **Ubuntu / Debian**
+Choose the format that fits your distribution best:
+
+#### Native Packages *(Recommended — automatically installs `openvpn`)*
+- **Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`)**
   ```sh
-  sudo apt update && sudo apt install -y openvpn
+  sudo apt install ./libregate-*-linux-amd64.deb
   ```
-- **Fedora / RHEL**
+- **Fedora / RHEL / Rocky / openSUSE (`.rpm`)**
   ```sh
-  sudo dnf install -y openvpn
+  sudo dnf install ./libregate-*-linux-amd64.rpm
   ```
-- **Arch Linux**
+- **Arch Linux / Manjaro (`.pkg.tar.zst` or AUR)**
   ```sh
-  sudo pacman -S openvpn
+  sudo pacman -U ./libregate-*-linux-amd64.pkg.tar.zst
   ```
-- **macOS (Apple Silicon & Intel via Homebrew)**
+  *(An AUR-ready [`PKGBUILD`](./packaging/arch/PKGBUILD) is also included.)*
+- **Alpine Linux (`.apk`)**
   ```sh
-  brew install openvpn
+  sudo apk add --allow-untrusted ./libregate-*-linux-amd64.apk
   ```
-  > LibreGate automatically detects Homebrew paths (`/opt/homebrew/sbin/openvpn` and `/usr/local/sbin/openvpn`).
 
-### 2. Install LibreGate
+#### Universal Linux Formats *(AppImage, Flatpak, Snap)*
+- **AppImage (Zero install, works on any distro)**
+  ```sh
+  # Ensure OpenVPN is installed once (apt/dnf/pacman install openvpn)
+  chmod +x LibreGate-*-linux-x86_64.AppImage
+  ./LibreGate-*-linux-x86_64.AppImage
+  ```
+- **Flatpak (`.flatpak` bundle)**
+  ```sh
+  # Requires openvpn installed on the host
+  flatpak install --user ./LibreGate-*-linux-x86_64.flatpak
+  flatpak run io.github.zrebar.libregate
+  ```
+- **Snap (`.snap` package — bundles `openvpn`)**
+  ```sh
+  sudo snap install --classic --dangerous ./LibreGate-*-linux-amd64.snap
+  libregate
+  ```
 
-#### Option A: Download a Prebuilt Release
-Download the latest binary for Linux or macOS from the [GitHub Releases](https://github.com/zrebar/LibreGate/releases) page, extract it, and run `./libregate`.
+<details>
+<summary><b>Portable Tarball (<code>.tar.gz</code>)</b></summary>
 
-#### Option B: Build from Source
+```sh
+tar -xzf libregate-*-linux-amd64.tar.gz
+./libregate
+```
+</details>
 
-**Prerequisites:** Go **1.24+** and platform graphics headers (on Linux: `libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev` on Debian/Ubuntu, or `mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel wayland-devel` on Fedora; on macOS: `xcode-select --install`).
+---
+
+### 🍎 macOS (Universal — Apple Silicon & Intel)
+
+1. **Install OpenVPN** via [Homebrew](https://brew.sh/):
+   ```sh
+   brew install openvpn
+   ```
+   > LibreGate automatically detects both Apple Silicon (`/opt/homebrew/sbin/openvpn`) and Intel (`/usr/local/sbin/openvpn`) installations.
+
+2. **Install LibreGate** using any format from [GitHub Releases](https://github.com/zrebar/LibreGate/releases/latest):
+   - **`.dmg` Disk Image (Recommended):** Open `LibreGate-*-macos-universal.dmg` and drag **LibreGate** into **Applications**.
+   - **`.pkg` Installer:** Double-click `LibreGate-*-macos-universal.pkg` to install directly to `/Applications`.
+   - **`.app.zip` Portable:** Unzip and move `LibreGate.app` wherever you like.
+   - **Homebrew Cask:** A Cask formula (which installs `openvpn` automatically) is provided in [`packaging/homebrew/libregate.rb`](./packaging/homebrew/libregate.rb).
+
+> **Gatekeeper note:** If macOS reports that the app is from an unidentified developer on unsigned builds, right-click **LibreGate.app → Open**, or run:
+> ```sh
+> xattr -cr /Applications/LibreGate.app
+> ```
+> *(For Mac App Store & notarization details, see [`packaging/README.md`](./packaging/README.md).)*
+
+---
+
+### 🪟 Windows (64-bit)
+
+1. **Install OpenVPN** (one-time setup):
+   ```powershell
+   winget install OpenVPNTechnologies.OpenVPN
+   ```
+   *(Or download the official installer from [openvpn.net/community-downloads](https://openvpn.net/community-downloads/).)*
+
+2. **Install LibreGate** from [GitHub Releases](https://github.com/zrebar/LibreGate/releases/latest):
+   - **Installer (Recommended):** Run `LibreGate-*-windows-amd64-setup.exe` (adds Start Menu shortcut and clean uninstaller).
+   - **Portable ZIP:** Extract `libregate-*-windows-amd64.zip` and double-click `libregate.exe`.
+   - **WinGet & Scoop:** Package manifests are included in [`packaging/windows/`](./packaging/windows/).
+
+---
+
+### 😈 FreeBSD & OpenBSD
+
+LibreGate supports FreeBSD and OpenBSD via `pkexec` or `doas`:
+
+```sh
+# Install Go 1.24+, OpenVPN, and X11/OpenGL development packages, then build:
+git clone https://github.com/zrebar/LibreGate.git
+cd LibreGate
+make build
+./dist/libregate
+```
+
+---
+
+<details>
+<summary><h3>🛠️ Build from Source & Local Packaging</h3></summary>
+
+**Prerequisites:** Go **1.24+**, OpenVPN, and platform graphics headers:
+- **Debian / Ubuntu:** `sudo apt install -y openvpn libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev`
+- **Fedora:** `sudo dnf install -y openvpn mesa-libGL-devel libX11-devel libXcursor-devel libXrandr-devel libXinerama-devel libXi-devel libXxf86vm-devel libxkbcommon-devel wayland-devel`
+- **Arch Linux:** `sudo pacman -S openvpn go base-devel libxcursor libxrandr libxinerama libxi libxkbcommon mesa`
+- **macOS:** `xcode-select --install && brew install go openvpn`
 
 ```sh
 git clone https://github.com/zrebar/LibreGate.git
@@ -87,29 +192,45 @@ make build
 ./dist/libregate
 ```
 
-On Linux, you can also install the binary, icon, and desktop launcher into `~/.local` with:
+**Install to your Linux desktop launcher (`~/.local`):**
 ```sh
 make install-linux
+# To remove later:
+make uninstall-linux
 ```
+
+**Build packages locally:**
+```sh
+make package-linux    # AppImage + .deb/.rpm/.pkg.tar.zst/.apk (if nfpm installed)
+make package-flatpak  # Single-file .flatpak bundle
+make package-macos    # Universal .dmg, .pkg, and .app.zip (on macOS)
+```
+
+See [`packaging/README.md`](./packaging/README.md) for full store publishing instructions (Flathub, Snap Store, AUR, Homebrew Tap, WinGet, Scoop, and Apple notarization).
+
+</details>
 
 ---
 
 ## 🧭 Usage
 
-1. Launch **LibreGate** — it loads cached servers immediately and refreshes fresh relays from VPN Gate automatically.
-2. Narrow down servers using the **Search bar**, **Country** dropdown, **Protocol** (`TCP`/`UDP`), or **Favorites** filter, and click any column header (`Country`, `Speed`, `Ping`, `Score`) or the **Sort** control to rank them.
-3. Click **Connect** on any server — or click **Quick Connect** in the top bar to automatically pick the highest-quality relay.
-4. Approve the native OS administrator prompt once to bring up the tunnel interface.
-5. Monitor live status, duration, public IP, and bandwidth in the always-visible top bar, inspect **Logs** anytime, and click **Disconnect** whenever you're done.
+1. Launch **LibreGate** — cached servers appear instantly while fresh relays refresh automatically from VPN Gate.
+2. Search or filter by **Country**, **Protocol** (`TCP` / `UDP`), or **Favorites**, and click any column header (`Country`, `Speed`, `Ping`, `Score`) to sort.
+3. Click **Connect** on any server — or click **Quick Connect** to pick the top-ranked relay automatically.
+4. Approve the native OS administrator prompt once to bring up the VPN tunnel.
+5. Track live status, duration, verified public IP, and bandwidth in the top bar, open **Logs** anytime, and click **Disconnect** when finished.
 
 ---
 
 ## ⚙️ Configuration
 
-Preferences are managed from the in-app **Settings** dialog (gear icon) and stored in your standard OS configuration directory:
+Preferences can be edited directly from the in-app **Settings** dialog (gear icon) and are stored in your OS's standard user config directory:
 
-- **Linux:** `~/.config/libregate/config.json`
-- **macOS:** `~/Library/Application Support/libregate/config.json`
+| OS | Config File Path | Runtime / Cache Directory |
+| :--- | :--- | :--- |
+| **Linux** | `~/.config/libregate/config.json` | `~/.cache/libregate` |
+| **macOS** | `~/Library/Application Support/libregate/config.json` | `~/Library/Caches/libregate` |
+| **Windows** | `%AppData%\libregate\config.json` | `%LocalAppData%\libregate` |
 
 ```json
 {
@@ -124,8 +245,20 @@ Preferences are managed from the in-app **Settings** dialog (gear icon) and stor
 }
 ```
 
-- Leave `"vpn_command"` empty for automatic OpenVPN discovery, or set an explicit binary path.
-- Server cache and ephemeral runtime files are stored privately under your OS user cache directory (`~/.cache/libregate` on Linux, `~/Library/Caches/libregate` on macOS) with `0700`/`0600` permissions.
+- Leave `"vpn_command"` empty for automatic OpenVPN discovery, or specify a custom binary path.
+
+---
+
+## 🛠️ Troubleshooting
+
+- **OpenVPN not found:**
+  - **Linux:** Install via your package manager (`sudo apt install openvpn`, `sudo dnf install openvpn`, `sudo pacman -S openvpn`) and click **Test OpenVPN** in **Settings**.
+  - **macOS:** Run `brew install openvpn` and click **Test OpenVPN** in **Settings**.
+  - **Windows:** Run `winget install OpenVPNTechnologies.OpenVPN` or install OpenVPN Community Edition, then verify in **Settings**.
+- **No password prompt on minimal Linux WMs (i3, Sway, Hyprland):** Ensure a PolicyKit agent (e.g. `polkit-gnome`, `lxqt-policykit`, or `hyprpolkitagent`) is running, or LibreGate will fall back to an installed terminal emulator with `sudo`.
+- **Flatpak cannot find OpenVPN:** Ensure `openvpn` and `pkexec` (polkit) are installed on your host Linux system; the Flatpak bridges to them securely via `flatpak-spawn --host`.
+- **Connection fails on OpenVPN 2.6 / 2.7:** Keep **Enable legacy cipher compatibility** enabled in **Settings** — many VPN Gate relays still negotiate `AES-128-CBC`.
+- **Server rejects connection (`AUTH_FAILED` or timeout):** VPN Gate relays are volunteer-run and can fill up or go offline; click **Refresh** and try another high-score server.
 
 ---
 
@@ -134,24 +267,18 @@ Preferences are managed from the in-app **Settings** dialog (gear icon) and stor
 ```text
 LibreGate/
 ├── cmd/libregate/       # Application entrypoint (-version flag, wiring)
-├── assets/              # Embedded app icon and screenshots
+├── assets/              # Embedded icons (PNG, SVG, ICO) and screenshots
 ├── pkg/vpngate/         # Reusable VPN Gate CSV API client
 ├── internal/
 │   ├── config/          # Thread-safe atomic user configuration
-│   ├── vpn/             # Server store, filtering/sorting, OpenVPN management connector, OS helpers
-│   └── gui/             # Modern Fyne v2.8 UI (theme, status bar, server list, dialogs, tray)
-├── Makefile             # Build, test, check, and Linux desktop install targets
-└── .github/workflows/   # Automated CI & multi-platform Release pipelines
+│   ├── vpn/             # Server store, filtering/sorting, OpenVPN connector, OS helpers
+│   └── gui/             # Fyne v2.8 desktop UI (theme, status bar, server list, dialogs, tray)
+├── packaging/           # AppImage, nFPM (deb/rpm/arch/apk), Flatpak, AUR, macOS, Homebrew, Windows
+├── snap/                # Snapcraft package definition
+├── FyneApp.toml         # Fyne cross-platform packaging metadata
+├── Makefile             # Build, test, install, and packaging targets
+└── .github/workflows/   # Automated multi-OS CI & multi-format Release pipelines
 ```
-
----
-
-## 🛠️ Troubleshooting
-
-- **OpenVPN not found on macOS:** Install via `brew install openvpn` and click **Test OpenVPN** in LibreGate's **Settings** dialog.
-- **No password prompt on minimal Linux window managers (i3, Sway, Hyprland):** Ensure a PolicyKit authentication agent (e.g. `polkit-gnome` or `lxqt-policykit`) is running, or LibreGate will fall back to an available terminal emulator with `sudo`.
-- **Connection fails on OpenVPN 2.6 / 2.7:** Keep **Enable legacy cipher compatibility** enabled in **Settings** — many VPN Gate relays still negotiate `AES-128-CBC`.
-- **Individual server rejects connection (`AUTH_FAILED` or timeout):** VPN Gate relays are volunteer-operated and can reach capacity or go offline; click **Refresh** and try another high-score server.
 
 ---
 
@@ -159,11 +286,11 @@ LibreGate/
 
 Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request, and run `make check` to verify formatting, `go vet`, and race-checked tests.
 
-For security design details and vulnerability reporting, see [SECURITY.md](./SECURITY.md).
+For security design details, VPN Gate logging caveats, and vulnerability reporting, see [SECURITY.md](./SECURITY.md).
 
 ## ⚠️ Disclaimer
 
-LibreGate is an independent, community-developed open-source project and is not affiliated with the University of Tsukuba or the VPN Gate project. Public VPN Gate servers are operated by volunteers worldwide — use at your own discretion.
+LibreGate is an independent, community-developed open-source project and is not affiliated with the University of Tsukuba, SoftEther, or the VPN Gate project. Public VPN Gate servers are operated by volunteers worldwide — use at your own discretion.
 
 ## 📄 License
 

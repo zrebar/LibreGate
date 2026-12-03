@@ -1,0 +1,15 @@
+Website = "https://github.com/zrebar/LibreGate"
+
+[Details]
+Icon = "assets/icon.png"
+Name = "LibreGate"
+ID = "io.github.zrebar.libregate"
+Version = "0.6.0"
+Build = 1
+
+[LinuxAndBSD]
+GenericName = "VPN Client"
+Categories = ["Network", "Security"]
+Comment = "Free & Open Source VPN Client for VPN Gate"
+Keywords = ["vpn", "vpngate", "openvpn", "privacy", "network", "security"]
+ExecParams = ""

@@ -1,0 +1,30 @@
+{
+    "version": "0.6.0",
+    "description": "Free & open-source desktop VPN client for VPN Gate",
+    "homepage": "https://github.com/zrebar/LibreGate",
+    "license": "LGPL-3.0-or-later",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/zrebar/LibreGate/releases/download/v0.6.0/libregate-v0.6.0-windows-amd64.zip",
+            "hash": "REPLACE_WITH_SHA256_FROM_RELEASE"
+        }
+    },
+    "bin": "libregate.exe",
+    "shortcuts": [
+        [
+            "libregate.exe",
+            "LibreGate"
+        ]
+    ],
+    "suggest": {
+        "OpenVPN": "openvpn"
+    },
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/zrebar/LibreGate/releases/download/v$version/libregate-v$version-windows-amd64.zip"
+            }
+        }
+    }
+}

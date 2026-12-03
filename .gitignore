@@ -27,3 +27,7 @@ mgmt.auth
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local agent tooling
+skills/
+/skills/

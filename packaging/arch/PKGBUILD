@@ -1,0 +1,40 @@
+# Maintainer: LibreGate Contributors <https://github.com/zrebar/LibreGate>
+pkgname=libregate
+pkgver=0.6.0
+pkgrel=1
+pkgdesc="Free & Open Source Desktop VPN Client for VPN Gate"
+arch=('x86_64' 'aarch64')
+url="https://github.com/zrebar/LibreGate"
+license=('LGPL-3.0-or-later')
+depends=('openvpn' 'libglvnd' 'libx11' 'libxcursor' 'libxrandr' 'libxinerama' 'libxi' 'libxxf86vm' 'libxkbcommon' 'wayland')
+optdepends=('polkit: native graphical administrator prompt via pkexec')
+makedepends=('go>=1.24' 'git')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "LibreGate-${pkgver}"
+  export CGO_ENABLED=1
+  go build \
+    -trimpath \
+    -ldflags "-s -w -X main.Version=v${pkgver}" \
+    -o "dist/${pkgname}" \
+    ./cmd/libregate
+}
+
+package() {
+  cd "LibreGate-${pkgver}"
+  install -Dm755 "dist/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
+  install -Dm644 "packaging/linux/io.github.zrebar.libregate.desktop" \
+    "${pkgdir}/usr/share/applications/io.github.zrebar.libregate.desktop"
+  install -Dm644 "packaging/linux/io.github.zrebar.libregate.metainfo.xml" \
+    "${pkgdir}/usr/share/metainfo/io.github.zrebar.libregate.metainfo.xml"
+
+  for sz in 16 32 48 64 128 256 512; do
+    install -Dm644 "assets/icon-${sz}.png" \
+      "${pkgdir}/usr/share/icons/hicolor/${sz}x${sz}/apps/io.github.zrebar.libregate.png"
+  done
+  install -Dm644 "assets/icon.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/io.github.zrebar.libregate.svg"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

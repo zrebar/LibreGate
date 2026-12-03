@@ -1,0 +1,73 @@
+name: libregate
+base: core24
+adopt-info: libregate
+summary: Free & Open Source Desktop VPN Client for VPN Gate
+description: |
+  LibreGate is a fast, lightweight, free and open-source desktop VPN client
+  for connecting to public OpenVPN relays provided by the VPN Gate Academic
+  Experiment Project (University of Tsukuba, Japan).
+
+  Features live connection state, throughput monitoring, verified public IP,
+  in-app OpenVPN logs, search/filter/sorting, and reliable 1-click disconnect.
+
+grade: stable
+# Classic confinement allows invoking host pkexec and managing system OpenVPN
+# TUN interfaces/routes without requiring a separate root daemon.
+confinement: classic
+license: LGPL-3.0-or-later
+website: https://github.com/zrebar/LibreGate
+source-code: https://github.com/zrebar/LibreGate
+issues: https://github.com/zrebar/LibreGate/issues
+icon: assets/icon-256.png
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  libregate:
+    command: usr/bin/libregate
+    desktop: usr/share/applications/io.github.zrebar.libregate.desktop
+
+parts:
+  libregate:
+    plugin: nil
+    source: .
+    build-snaps:
+      - go/1.24/stable
+    build-packages:
+      - gcc
+      - pkg-config
+      - libgl1-mesa-dev
+      - xorg-dev
+      - libxkbcommon-dev
+      - libwayland-dev
+    stage-packages:
+      - openvpn
+      - libgl1
+      - libx11-6
+      - libxcursor1
+      - libxrandr2
+      - libxinerama1
+      - libxi6
+      - libxxf86vm1
+      - libxkbcommon0
+      - libwayland-client0
+    override-pull: |
+      craftctl default
+      VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo '0.6.0')"
+      craftctl set version="${VERSION#v}"
+    override-build: |
+      VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 'dev')"
+      CGO_ENABLED=1 go build -ldflags "-s -w -X main.Version=${VERSION}" \
+        -o "${CRAFT_PART_INSTALL}/usr/bin/libregate" ./cmd/libregate
+      install -Dm644 packaging/linux/io.github.zrebar.libregate.desktop \
+        "${CRAFT_PART_INSTALL}/usr/share/applications/io.github.zrebar.libregate.desktop"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/meta/gui/icon.png|' \
+        "${CRAFT_PART_INSTALL}/usr/share/applications/io.github.zrebar.libregate.desktop"
+      install -Dm644 packaging/linux/io.github.zrebar.libregate.metainfo.xml \
+        "${CRAFT_PART_INSTALL}/usr/share/metainfo/io.github.zrebar.libregate.metainfo.xml"
+      install -Dm644 assets/icon-256.png \
+        "${CRAFT_PART_INSTALL}/usr/share/icons/hicolor/256x256/apps/io.github.zrebar.libregate.png"
+      install -Dm644 LICENSE \
+        "${CRAFT_PART_INSTALL}/usr/share/licenses/libregate/LICENSE"

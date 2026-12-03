@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LibreGate
+GenericName=VPN Client
+Comment=Free & Open Source Desktop VPN Client for VPN Gate
+Exec=libregate
+Icon=io.github.zrebar.libregate
+Terminal=false
+Categories=Network;
+Keywords=vpn;vpngate;openvpn;privacy;network;tunnel;
+StartupNotify=true
+StartupWMClass=libregate

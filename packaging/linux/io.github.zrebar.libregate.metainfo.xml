@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.zrebar.libregate</id>
+  <name>LibreGate</name>
+  <summary>Free &amp; Open Source VPN Client for VPN Gate</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-3.0-or-later</project_license>
+  <developer id="io.github.zrebar">
+    <name>LibreGate Contributors</name>
+  </developer>
+
+  <description>
+    <p>
+      LibreGate is a fast, lightweight, free and open-source desktop VPN client
+      for connecting to public OpenVPN relays provided by the VPN Gate Academic
+      Experiment Project (University of Tsukuba, Japan).
+    </p>
+    <p>
+      Instead of spawning detached terminal windows, LibreGate connects directly
+      to OpenVPN's authenticated local management interface for live connection
+      status, real-time throughput metrics, verified public IP display, in-app
+      OpenVPN logs, and reliable 1-click connect and disconnect.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.zrebar.libregate.desktop</launchable>
+
+  <url type="homepage">https://github.com/zrebar/LibreGate</url>
+  <url type="bugtracker">https://github.com/zrebar/LibreGate/issues</url>
+  <url type="vcs-browser">https://github.com/zrebar/LibreGate</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>LibreGate desktop interface showing live VPN Gate servers and connection status</caption>
+      <image>https://raw.githubusercontent.com/zrebar/LibreGate/master/assets/LibreGate-VPN-Linux.png</image>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Network</category>
+    <category>Security</category>
+  </categories>
+
+  <keywords>
+    <keyword>vpn</keyword>
+    <keyword>vpngate</keyword>
+    <keyword>openvpn</keyword>
+    <keyword>privacy</keyword>
+  </keywords>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+    <internet>always</internet>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.6.0" date="2026-12-01">
+      <description>
+        <p>Updated application icons and multi-platform packaging support.</p>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-12-01">
+      <description>
+        <p>Redesigned UI with live status bar, search/filter/sorting, OpenVPN management integration, and system tray support.</p>
+      </description>
+    </release>
+  </releases>
+</component>

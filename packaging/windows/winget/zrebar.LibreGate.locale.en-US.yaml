@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: zrebar.LibreGate
+PackageVersion: 0.6.0
+PackageLocale: en-US
+Publisher: LibreGate Contributors
+PublisherUrl: https://github.com/zrebar/LibreGate
+PublisherSupportUrl: https://github.com/zrebar/LibreGate/issues
+PackageName: LibreGate
+PackageUrl: https://github.com/zrebar/LibreGate
+License: LGPL-3.0-or-later
+LicenseUrl: https://github.com/zrebar/LibreGate/blob/master/LICENSE
+ShortDescription: Free & open-source desktop VPN client for VPN Gate
+Description: >-
+  LibreGate is a fast, lightweight, free and open-source desktop VPN client for
+  connecting to public OpenVPN relays provided by the VPN Gate Academic
+  Experiment Project (University of Tsukuba, Japan).
+Tags:
+  - vpn
+  - vpngate
+  - openvpn
+  - privacy
+  - security
+  - open-source
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

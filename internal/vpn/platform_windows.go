@@ -9,7 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 )
+
+func buildOpenVPNCmd(ctx context.Context, bin string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd
+}
 
 // FindOpenVPN locates the OpenVPN executable on Windows.
 func FindOpenVPN(customPath string) (string, error) {
@@ -40,17 +47,26 @@ func FindOpenVPN(customPath string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", errors.New("openvpn.exe not found; install OpenVPN from https://openvpn.net/community-downloads/")
+	return "", errors.New("openvpn.exe not found; install OpenVPN from https://openvpn.net/community-downloads/ or run: winget install OpenVPNTechnologies.OpenVPN")
+}
+
+func formatPSArg(arg string) string {
+	if strings.ContainsAny(arg, " \t") {
+		arg = `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
+	}
+	return "'" + strings.ReplaceAll(arg, "'", "''") + "'"
 }
 
 func buildElevatedCmd(ctx context.Context, bin string, args []string) (*exec.Cmd, error) {
 	psArgs := make([]string, 0, len(args))
 	for _, a := range args {
-		psArgs = append(psArgs, "'"+strings.ReplaceAll(a, "'", "''")+"'")
+		psArgs = append(psArgs, formatPSArg(a))
 	}
 	psBin := "'" + strings.ReplaceAll(bin, "'", "''") + "'"
 	script := fmt.Sprintf("Start-Process -FilePath %s -ArgumentList %s -Verb RunAs -WindowStyle Hidden -Wait", psBin, strings.Join(psArgs, ","))
-	return exec.CommandContext(ctx, "powershell", "-NoProfile", "-Command", script), nil
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd, nil
 }
 
 func isAuthCancelled(err error, stderr string) bool {

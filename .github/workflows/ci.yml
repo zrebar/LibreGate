@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
       - name: Checkout repository
@@ -28,13 +28,16 @@ jobs:
           go-version: "1.24"
           cache: true
 
-      - name: Install Linux GUI build dependencies
+      - name: Install Linux GUI build & packaging validation dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y \
+            libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev \
+            desktop-file-utils appstream
 
       - name: Verify formatting
+        shell: bash
         run: |
           unformatted=$(gofmt -l .)
           if [ -n "$unformatted" ]; then
@@ -43,11 +46,25 @@ jobs:
             exit 1
           fi
 
+      - name: Validate Linux desktop, AppStream & shell scripts
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate packaging/linux/io.github.zrebar.libregate.desktop
+          appstreamcli validate --no-net packaging/linux/io.github.zrebar.libregate.metainfo.xml
+          bash -n packaging/linux/build-appimage.sh
+          bash -n packaging/flatpak/build-flatpak.sh
+          bash -n packaging/macos/build-macos.sh
+
       - name: Run go vet
         run: go vet ./...
 
       - name: Run tests with race detector
         run: go test -race -v ./...
 
-      - name: Build LibreGate
+      - name: Build LibreGate (Unix)
+        if: runner.os != 'Windows'
         run: go build -ldflags "-s -w -X main.Version=ci-${{ github.sha }}" -o dist/libregate ./cmd/libregate
+
+      - name: Build LibreGate (Windows)
+        if: runner.os == 'Windows'
+        run: go build -ldflags "-H=windowsgui -s -w -X main.Version=ci-${{ github.sha }}" -o dist/libregate.exe ./cmd/libregate

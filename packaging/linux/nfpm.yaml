@@ -1,0 +1,92 @@
+# nFPM configuration for building .deb, .rpm, .pkg.tar.zst (Arch), and .apk (Alpine)
+# Docs: https://nfpm.goreleaser.com/configuration/
+name: "libregate"
+arch: "${ARCH}"
+platform: "linux"
+version: "${VERSION}"
+section: "net"
+priority: "optional"
+maintainer: "LibreGate Maintainers <https://github.com/zrebar/LibreGate>"
+description: |
+  Free & Open Source Desktop VPN Client for VPN Gate
+  LibreGate is a fast, lightweight desktop client for connecting to public
+  OpenVPN relays provided by the VPN Gate Academic Experiment Project.
+vendor: "LibreGate"
+homepage: "https://github.com/zrebar/LibreGate"
+license: "LGPL-3.0-or-later"
+
+contents:
+  - src: "${BINARY_PATH}"
+    dst: "/usr/bin/libregate"
+    file_info:
+      mode: 0755
+
+  - src: "./packaging/linux/io.github.zrebar.libregate.desktop"
+    dst: "/usr/share/applications/io.github.zrebar.libregate.desktop"
+    file_info:
+      mode: 0644
+
+  - src: "./packaging/linux/io.github.zrebar.libregate.metainfo.xml"
+    dst: "/usr/share/metainfo/io.github.zrebar.libregate.metainfo.xml"
+    file_info:
+      mode: 0644
+
+  - src: "./assets/icon-16.png"
+    dst: "/usr/share/icons/hicolor/16x16/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-32.png"
+    dst: "/usr/share/icons/hicolor/32x32/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-48.png"
+    dst: "/usr/share/icons/hicolor/48x48/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-64.png"
+    dst: "/usr/share/icons/hicolor/64x64/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-128.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-256.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon-512.png"
+    dst: "/usr/share/icons/hicolor/512x512/apps/io.github.zrebar.libregate.png"
+    file_info:
+      mode: 0644
+  - src: "./assets/icon.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/io.github.zrebar.libregate.svg"
+    file_info:
+      mode: 0644
+
+  - src: "./LICENSE"
+    dst: "/usr/share/licenses/libregate/LICENSE"
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - openvpn
+    recommends:
+      - pkexec
+  rpm:
+    depends:
+      - openvpn
+    recommends:
+      - polkit
+  archlinux:
+    depends:
+      - openvpn
+      - libglvnd
+      - libx11
+    recommends:
+      - polkit
+  apk:
+    depends:
+      - openvpn

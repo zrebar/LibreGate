@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: zrebar.LibreGate
+PackageVersion: 0.6.0
+InstallerType: inno
+Scope: user
+Dependencies:
+  PackageDependencies:
+    - PackageIdentifier: OpenVPNTechnologies.OpenVPN
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/zrebar/LibreGate/releases/download/v0.6.0/LibreGate-v0.6.0-windows-amd64-setup.exe
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: installer
+ManifestVersion: 1.6.0

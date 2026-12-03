@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+func buildOpenVPNCmd(ctx context.Context, bin string, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, bin, args...)
+}
+
 // FindOpenVPN locates the OpenVPN executable on BSD and other Unix platforms.
 func FindOpenVPN(customPath string) (string, error) {
 	if customPath != "" {

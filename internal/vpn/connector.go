@@ -110,7 +110,7 @@ func CheckOpenVPN(customPath string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	out, _ := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	out, _ := buildOpenVPNCmd(ctx, bin, "--version").CombinedOutput()
 	firstLine := ""
 	if idx := bytes.IndexByte(out, '\n'); idx > 0 {
 		firstLine = strings.TrimSpace(string(out[:idx]))
@@ -758,7 +758,7 @@ func randomHex(nBytes int) (string, error) {
 func supportsDataCiphers(bin string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, bin, "--version").CombinedOutput()
+	out, _ := buildOpenVPNCmd(ctx, bin, "--version").CombinedOutput()
 	s := string(out)
 	// OpenVPN 2.5+ introduced --data-ciphers.
 	if strings.Contains(s, "OpenVPN 2.4.") || strings.Contains(s, "OpenVPN 2.3.") {

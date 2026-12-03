@@ -4,30 +4,55 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Dry-run version label (e.g. v0.7.0-rc1); does not create a GitHub Release"
+        required: false
+        default: "v0.0.0-test"
 
 permissions:
   contents: write
 
+env:
+  GO_VERSION: "1.24"
+
 jobs:
-  build-release:
-    name: Build Release (${{ matrix.name }})
+  resolve-version:
+    name: Resolve Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      clean: ${{ steps.meta.outputs.clean }}
+      is_tag: ${{ steps.meta.outputs.is_tag }}
+    steps:
+      - id: meta
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+            IS_TAG="true"
+          else
+            TAG="${{ inputs.version || 'v0.0.0-test' }}"
+            IS_TAG="false"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "clean=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux Packages (${{ matrix.goarch }})
+    needs: resolve-version
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: linux-amd64
-            os: ubuntu-latest
+          - os: ubuntu-latest
             goarch: amd64
-            cgo_arch: ""
-          - name: darwin-arm64
-            os: macos-latest
+            appimage_arch: x86_64
+          - os: ubuntu-24.04-arm
             goarch: arm64
-            cgo_arch: "-arch arm64"
-          - name: darwin-amd64
-            os: macos-latest
-            goarch: amd64
-            cgo_arch: "-arch x86_64"
+            appimage_arch: aarch64
 
     steps:
       - name: Checkout repository
@@ -36,29 +61,259 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
+          go-version: ${{ env.GO_VERSION }}
           cache: true
 
-      - name: Install Linux GUI build dependencies
-        if: runner.os == 'Linux'
+      - name: Install Linux GUI & packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y \
+            libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev \
+            flatpak
 
-      - name: Build release binary
+      - name: Build LibreGate binary
         env:
           CGO_ENABLED: "1"
-          GOARCH: ${{ matrix.goarch }}
-          CGO_CFLAGS: ${{ matrix.cgo_arch }}
-          CGO_LDFLAGS: ${{ matrix.cgo_arch }}
         run: |
-          mkdir -p release
-          go build -ldflags "-s -w -X main.Version=${{ github.ref_name }}" -o release/libregate ./cmd/libregate
-          cp README.md LICENSE release/
-          tar -czf "libregate-${{ github.ref_name }}-${{ matrix.name }}.tar.gz" -C release .
+          mkdir -p dist release-assets
+          go build -ldflags "-s -w -X main.Version=${{ needs.resolve-version.outputs.tag }}" \
+            -o dist/libregate ./cmd/libregate
 
-      - name: Upload release asset
+      - name: Create portable tarball (.tar.gz)
+        run: |
+          mkdir -p tarball
+          cp dist/libregate README.md LICENSE tarball/
+          tar -czf "release-assets/libregate-${{ needs.resolve-version.outputs.tag }}-linux-${{ matrix.goarch }}.tar.gz" -C tarball .
+
+      - name: Install nFPM and build .deb, .rpm, .pkg.tar.zst, .apk
+        env:
+          VERSION: ${{ needs.resolve-version.outputs.clean }}
+          ARCH: ${{ matrix.goarch }}
+          BINARY_PATH: ./dist/libregate
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.2
+          TAG="${{ needs.resolve-version.outputs.tag }}"
+          nfpm pkg --config packaging/linux/nfpm.yaml --packager deb \
+            --target "release-assets/libregate-${TAG}-linux-${ARCH}.deb"
+          nfpm pkg --config packaging/linux/nfpm.yaml --packager rpm \
+            --target "release-assets/libregate-${TAG}-linux-${ARCH}.rpm"
+          nfpm pkg --config packaging/linux/nfpm.yaml --packager archlinux \
+            --target "release-assets/libregate-${TAG}-linux-${ARCH}.pkg.tar.zst"
+          nfpm pkg --config packaging/linux/nfpm.yaml --packager apk \
+            --target "release-assets/libregate-${TAG}-linux-${ARCH}.apk"
+
+      - name: Build AppImage
+        run: |
+          ./packaging/linux/build-appimage.sh \
+            dist/libregate \
+            "${{ needs.resolve-version.outputs.tag }}" \
+            "${{ matrix.appimage_arch }}" \
+            release-assets
+
+      - name: Build Flatpak bundle (.flatpak)
+        run: |
+          ./packaging/flatpak/build-flatpak.sh \
+            dist/libregate \
+            "${{ needs.resolve-version.outputs.tag }}" \
+            "${{ matrix.appimage_arch }}" \
+            release-assets
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.goarch }}
+          path: release-assets/*
+
+  linux-snap:
+    name: Linux Snap (amd64)
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Snap package
+        id: snapcraft
+        uses: snapcore/action-build@v1
+
+      - name: Prepare Snap artifact
+        run: |
+          mkdir -p release-assets
+          cp "${{ steps.snapcraft.outputs.snap }}" \
+            "release-assets/LibreGate-${{ needs.resolve-version.outputs.tag }}-linux-amd64.snap"
+
+      - name: Publish to Snap Store (if configured)
+        if: needs.resolve-version.outputs.is_tag == 'true' && env.SNAPCRAFT_STORE_CREDENTIALS != ''
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.snapcraft.outputs.snap }}
+          release: stable
+
+      - name: Upload Snap artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-snap
+          path: release-assets/*
+
+  macos:
+    name: macOS Universal (.dmg, .pkg, .app.zip, .tar.gz)
+    needs: resolve-version
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build arm64 binary
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: arm64
+          CGO_CFLAGS: "-arch arm64"
+          CGO_LDFLAGS: "-arch arm64"
+        run: |
+          mkdir -p dist release-assets
+          go build -ldflags "-s -w -X main.Version=${{ needs.resolve-version.outputs.tag }}" \
+            -o dist/libregate-arm64 ./cmd/libregate
+
+      - name: Build amd64 binary
+        env:
+          CGO_ENABLED: "1"
+          GOARCH: amd64
+          CGO_CFLAGS: "-arch x86_64"
+          CGO_LDFLAGS: "-arch x86_64"
+        run: |
+          go build -ldflags "-s -w -X main.Version=${{ needs.resolve-version.outputs.tag }}" \
+            -o dist/libregate-amd64 ./cmd/libregate
+
+      - name: Import Apple Developer signing certificate (if configured)
+        if: env.MACOS_CERTIFICATE != ''
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERTIFICATE_PWD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+      - name: Package Universal .dmg, .pkg, and .app.zip
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_INSTALLER_IDENTITY: ${{ secrets.MACOS_INSTALLER_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          ./packaging/macos/build-macos.sh \
+            "${{ needs.resolve-version.outputs.tag }}" \
+            dist/libregate-arm64 \
+            dist/libregate-amd64 \
+            release-assets
+
+      - name: Create CLI tarballs (.tar.gz)
+        run: |
+          for arch in arm64 amd64; do
+            mkdir -p "tar-${arch}"
+            cp "dist/libregate-${arch}" "tar-${arch}/libregate"
+            cp README.md LICENSE "tar-${arch}/"
+            tar -czf "release-assets/libregate-${{ needs.resolve-version.outputs.tag }}-darwin-${arch}.tar.gz" -C "tar-${arch}" .
+          done
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets/*
+
+  windows:
+    name: Windows Installer & Portable (amd64)
+    needs: resolve-version
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Embed Windows application icon
+        shell: pwsh
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -arch amd64 -ico assets/icon.ico -o cmd/libregate/rsrc_windows_amd64.syso
+
+      - name: Build Windows GUI binary
+        shell: pwsh
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, release-assets | Out-Null
+          go build -ldflags "-H=windowsgui -s -w -X main.Version=${{ needs.resolve-version.outputs.tag }}" `
+            -o dist/libregate.exe ./cmd/libregate
+
+      - name: Create portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path portable | Out-Null
+          Copy-Item dist/libregate.exe, README.md, LICENSE portable/
+          Compress-Archive -Path portable/* `
+            -DestinationPath "release-assets/libregate-${{ needs.resolve-version.outputs.tag }}-windows-amd64.zip" -Force
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue)?.Source
+          if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
+          & $iscc `
+            "/DAppVersion=${{ needs.resolve-version.outputs.clean }}" `
+            "/DBinaryPath=$(Resolve-Path dist\libregate.exe)" `
+            "/DOutputDir=$(Resolve-Path release-assets)" `
+            packaging\windows\libregate.iss
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets/*
+
+  publish:
+    name: Generate Checksums & Publish GitHub Release
+    needs: [resolve-version, linux, linux-snap, macos, windows]
+    if: always() && needs.linux.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd all-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: needs.resolve-version.outputs.is_tag == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: libregate-${{ github.ref_name }}-${{ matrix.name }}.tar.gz
+          files: all-assets/*
           generate_release_notes: true
