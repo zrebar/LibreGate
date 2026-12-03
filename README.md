@@ -4,9 +4,9 @@
 
 # LibreGate
 
-**Free & Open Source Desktop VPN Client for [VPN Gate](https://www.vpngate.net/)**
+**Free & Open Source Lightweight Cross-Platform Client for [VPN Gate](https://www.vpngate.net/) VPNGate for Linux and macOS**
 
-*Connect to thousands of public VPN relays worldwide in seconds — lightweight, portable, and built with Go & [Fyne](https://fyne.io/).*
+*Connect to thousands of free public VPN relays worldwide in seconds, lightweight, portable, and built with Go & [Fyne](https://fyne.io/).*
 
 [![CI](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml/badge.svg)](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/zrebar/LibreGate?label=release&color=3B82F6)](https://github.com/zrebar/LibreGate/releases/latest)
@@ -25,11 +25,23 @@
 
 **LibreGate** is a free, open-source, cross-platform desktop client for connecting to public OpenVPN relays provided by the **VPN Gate Academic Experiment Project** (University of Tsukuba, Japan / SoftEther).
 
-Instead of launching detached terminal windows, LibreGate talks directly to OpenVPN's authenticated local management interface — giving you **real-time connection state**, **live download/upload throughput**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Connect & Disconnect** across **Linux**, **macOS**, **Windows**, and **BSD**.
+Cross-Platform, No dependency, no JS, No Electron, and no Python, Portable, **real-time connection state**, **live download/upload throughput**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Connect & Disconnect** across **Linux**, **macOS**, **Windows**, and **BSD**.
 
 ---
 
+
+## 📸 Screenshot
+
+<div align="center">
+  <img src="./assets/LibreGate-VPN-Linux.png" alt="LibreGate Desktop VPN Client Interface" width="900" />
+</div>
+
+---
+
+
 ## ⚡ Quick Start
+
+**TLDR**: Just download 1 binary from the releases page for your OS, install OpenVPN once, and click **Quick Connect, you don't beed to read the rest**.
 
 Pick your operating system to get running in under a minute — grab the latest files from [**GitHub Releases**](https://github.com/zrebar/LibreGate/releases/latest):
 
@@ -43,14 +55,6 @@ Pick your operating system to get running in under a minute — grab the latest 
 | **Windows (64-bit)** | Download **`-setup.exe`** (or portable **`.zip`**) → run installer | `winget install OpenVPNTechnologies.OpenVPN` |
 
 > **Tip:** Once installed, just open **LibreGate**, click **Quick Connect** (or pick any country from the list), and approve the native OS administrator prompt to start your tunnel.
-
----
-
-## 📸 Screenshot
-
-<div align="center">
-  <img src="./assets/LibreGate-VPN-Linux.png" alt="LibreGate Desktop VPN Client Interface" width="900" />
-</div>
 
 ---
 
