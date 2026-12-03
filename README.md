@@ -55,7 +55,7 @@ Pick your operating system to get running in under a minute — grab the latest 
 | **Windows (64-bit)** | Download **`-setup.exe`** (or portable **`.zip`**) → run installer | `winget install OpenVPNTechnologies.OpenVPN` |
 
 > **Tip:** Once installed, just open **LibreGate**, click **Quick Connect** (or pick any country from the list), and approve the native OS administrator prompt to start your tunnel.
-
+ 
 ---
 
 ## 🚀 Features
