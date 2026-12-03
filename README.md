@@ -27,7 +27,7 @@
 
 Cross-Platform, No dependency, no JS, No Electron, and no Python, Portable. Supports **real-time connection state**, **live download/upload throughput**, **verified public IP**, **in-app OpenVPN logs**, and **reliable 1-click Connect & Disconnect** across **Linux**, **macOS**, **Windows**, and **BSD**.
 1-file, 1-click, 1-minute install, and 1-click connect to thousands of free public VPN relays worldwide.
-
+ 
 ---
 
 
