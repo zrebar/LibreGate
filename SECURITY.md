@@ -6,6 +6,9 @@ Security fixes are applied to the latest release on the default branch.
 
 ## Security Design Notes
 
+- Untrusted `.ovpn` profiles from volunteer relays are sanitized before execution to strip dangerous directives (`script-security`, `up`, `down`, `route-up`, `plugin`, `setenv`, `management`, `log`, `config`, etc.) while preserving inline certificate/key blocks.
+- OpenVPN is invoked with `--script-security 0` by default (or verified system-owned DNS scripts on Linux / `--block-outside-dns` on Windows when DNS leak protection is enabled).
+- The VPN Gate API client uses HTTPS exclusively by default; plain HTTP fallback is disabled unless explicitly enabled by the user.
 - LibreGate communicates with the local OpenVPN process over a localhost-only (`127.0.0.1`) ephemeral TCP port protected by a freshly generated random per-session password stored with `0600` file permissions and removed immediately after handshake.
 - Temporary `.ovpn` profiles and runtime credentials are stored in the user's private cache directory (`0700`) and cleaned up on disconnect.
 - Privilege elevation uses native OS mechanisms (`pkexec` on Linux, macOS Administrator prompt via `osascript` on macOS) rather than storing or caching user passwords.

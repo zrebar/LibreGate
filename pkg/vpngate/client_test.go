@@ -56,3 +56,38 @@ func TestClientGetServers(t *testing.T) {
 		t.Fatalf("expected 2 servers, got %d", len(servers))
 	}
 }
+
+func TestClientOptionsAndMirrorFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(sampleCSV))
+	}))
+	defer srv.Close()
+
+	// Default client should only include HTTPS endpoint (no plain HTTP fallback).
+	def := NewClient()
+	if len(def.urls) != 1 || def.urls[0] != DefaultAPIURL {
+		t.Fatalf("expected HTTPS-only default URLs, got %v", def.urls)
+	}
+
+	// Mirror URL should be tried first and succeed.
+	c, err := NewClientWithOptions(ClientOptions{
+		MirrorURLs:        []string{srv.URL},
+		AllowHTTPFallback: true,
+	})
+	if err != nil {
+		t.Fatalf("NewClientWithOptions failed: %v", err)
+	}
+	if len(c.urls) != 3 || c.urls[0] != srv.URL {
+		t.Fatalf("expected mirror first + HTTPS + HTTP fallback, got %v", c.urls)
+	}
+	servers, err := c.GetServers(context.Background())
+	if err != nil || len(servers) != 2 {
+		t.Fatalf("expected 2 servers from mirror, got %d (err=%v)", len(servers), err)
+	}
+
+	// Invalid proxy URL should return an error.
+	if _, err := NewClientWithOptions(ClientOptions{ProxyURL: "not-a-proxy"}); err == nil {
+		t.Fatal("expected error for invalid proxy URL")
+	}
+}

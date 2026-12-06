@@ -1,0 +1,18 @@
+// Optional Polkit rule for LibreGate:
+// Allows active local desktop users in the sudo, wheel, or netdev group to start
+// OpenVPN via pkexec without repeated administrator password prompts when switching relays.
+//
+// Install with:
+//   sudo install -Dm644 packaging/linux/90-libregate-openvpn.rules /etc/polkit-1/rules.d/90-libregate-openvpn.rules
+// Or run:
+//   make install-polkit
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" &&
+        subject.local && subject.active &&
+        (subject.isInGroup("sudo") || subject.isInGroup("wheel") || subject.isInGroup("netdev"))) {
+        var prog = action.lookup("program");
+        if (prog == "/usr/sbin/openvpn" || prog == "/usr/bin/openvpn" || prog == "/sbin/openvpn") {
+            return polkit.Result.YES;
+        }
+    }
+});

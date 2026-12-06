@@ -143,3 +143,34 @@ func isAuthCancelled(err error, stderr string) bool {
 	lower := strings.ToLower(stderr)
 	return strings.Contains(lower, "dismissed") || strings.Contains(lower, "not authorized")
 }
+
+// platformDNSArgs returns OpenVPN arguments that prevent DNS leaks on Linux when a
+// trusted system DNS update script is installed.
+func platformDNSArgs(enabled bool) []string {
+	if !enabled || isFlatpak() {
+		return []string{"--script-security", "0"}
+	}
+	candidates := []string{
+		"/etc/openvpn/update-systemd-resolved",
+		"/etc/openvpn/scripts/update-systemd-resolved",
+		"/usr/libexec/openvpn/update-systemd-resolved",
+		"/etc/openvpn/update-resolv-conf",
+	}
+	for _, script := range candidates {
+		info, err := os.Stat(script)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		// Require executable and not world-writable.
+		mode := info.Mode().Perm()
+		if mode&0o111 != 0 && mode&0o002 == 0 {
+			return []string{
+				"--script-security", "2",
+				"--up", script,
+				"--down", script,
+				"--down-pre",
+			}
+		}
+	}
+	return []string{"--script-security", "0"}
+}

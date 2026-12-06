@@ -15,19 +15,24 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	maxLogEntries  = 500
-	defaultCiphers = "AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
+	maxLogEntries         = 500
+	defaultCiphers        = "AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC"
+	defaultConnectTimeout = 25 * time.Second
+	maxFailoverCandidates = 5
 )
 
 // ConnectOptions configures how OpenVPN is invoked for a connection.
 type ConnectOptions struct {
-	VPNCommand    string
-	LegacyCiphers bool
-	ExtraArgs     []string
+	VPNCommand        string
+	LegacyCiphers     bool
+	DNSLeakProtection bool
+	ConnectTimeout    time.Duration
+	ExtraArgs         []string
 }
 
 type activeSession struct {
@@ -37,19 +42,38 @@ type activeSession struct {
 	mgmtMu         sync.Mutex
 	cmd            *exec.Cmd
 	done           chan struct{}
-	userDisconnect bool
+	connectedCh    chan struct{}
+	connectedOnce  sync.Once
+	userDisconnect atomic.Bool
+	authCancelled  atomic.Bool
+	timedOut       atomic.Bool
 	ovpnPath       string
 	authPath       string
 }
 
+func (s *activeSession) markConnected() {
+	s.connectedOnce.Do(func() {
+		if s.connectedCh != nil {
+			close(s.connectedCh)
+		}
+	})
+}
+
 // Connector manages OpenVPN connections via the authenticated localhost management interface.
 type Connector struct {
-	mu       sync.RWMutex
-	status   Status
-	session  *activeSession
-	logs     []LogEntry
-	onStatus func(Status)
-	onLog    func(LogEntry)
+	opMu           sync.Mutex // serializes Connect/Disconnect operations
+	mu             sync.RWMutex
+	status         Status
+	session        *activeSession
+	failoverCancel context.CancelFunc
+	logs           []LogEntry
+	onStatus       func(Status)
+	onLog          func(LogEntry)
+
+	// Test hooks (default to production implementations when nil).
+	findOpenVPNFn func(string) (string, error)
+	buildCmdFn    func(context.Context, string, []string) (*exec.Cmd, error)
+	checkCipherFn func(string) bool
 }
 
 // NewConnector creates a ready-to-use Connector in the Disconnected state.
@@ -123,52 +147,170 @@ func CheckOpenVPN(customPath string) (string, string, error) {
 	return bin, firstLine, nil
 }
 
+// CleanupStaleRuntimeFiles removes leftover temporary .ovpn/.auth files from prior crashed runs.
+func CleanupStaleRuntimeFiles() {
+	dir, err := runtimeCacheDir()
+	if err != nil {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasSuffix(name, ".ovpn") || strings.HasSuffix(name, ".auth") {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}
+
 // Connect establishes a VPN tunnel to the specified server.
 // If another connection is currently active, it disconnects cleanly first.
 func (c *Connector) Connect(server Server, opts ConnectOptions) error {
+	c.cancelFailover()
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	_, err := c.connectLocked(server, opts)
+	return err
+}
+
+// ConnectWithFailover tries each candidate server in order (up to 5) until one establishes a tunnel.
+// It stops immediately if the user cancels authentication, clicks Disconnect, or cancels ctx.
+func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server, opts ConnectOptions) error {
+	if len(candidates) == 0 {
+		return errors.New("no candidate servers provided")
+	}
+	if len(candidates) > maxFailoverCandidates {
+		candidates = candidates[:maxFailoverCandidates]
+	}
+
+	c.cancelFailover()
+	fCtx, fCancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	c.failoverCancel = fCancel
+	c.mu.Unlock()
+	defer func() {
+		fCancel()
+		c.mu.Lock()
+		c.failoverCancel = nil
+		c.mu.Unlock()
+	}()
+
+	var lastErr error
+	for i, srv := range candidates {
+		if fCtx.Err() != nil {
+			return fCtx.Err()
+		}
+		if i > 0 {
+			c.appendLog("INFO", fmt.Sprintf("Failover (%d/%d): trying %s (%s)...", i+1, len(candidates), srv.Hostname, srv.Country))
+		}
+
+		c.opMu.Lock()
+		sess, err := c.connectLocked(srv, opts)
+		c.opMu.Unlock()
+		if err != nil {
+			lastErr = err
+			continue
+		}
+
+		select {
+		case <-sess.connectedCh:
+			return nil
+		case <-sess.done:
+			if sess.userDisconnect.Load() || sess.authCancelled.Load() {
+				return nil
+			}
+			st := c.Status()
+			if st.LastError != "" {
+				lastErr = errors.New(st.LastError)
+			} else {
+				lastErr = fmt.Errorf("connection to %s closed before tunnel established", srv.Hostname)
+			}
+		case <-fCtx.Done():
+			_ = c.Disconnect()
+			return fCtx.Err()
+		}
+	}
+
+	if lastErr == nil {
+		lastErr = errors.New("all failover candidates failed")
+	}
+	return lastErr
+}
+
+func (c *Connector) cancelFailover() {
+	c.mu.Lock()
+	cancel := c.failoverCancel
+	c.failoverCancel = nil
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (c *Connector) connectLocked(server Server, opts ConnectOptions) (*activeSession, error) {
 	// Disconnect any active session cleanly before connecting to a new server.
 	if c.Status().State.IsActive() {
-		_ = c.Disconnect()
+		_ = c.disconnectLocked()
 	}
 
-	bin, err := FindOpenVPN(opts.VPNCommand)
+	findFn := c.findOpenVPNFn
+	if findFn == nil {
+		findFn = FindOpenVPN
+	}
+	bin, err := findFn(opts.VPNCommand)
 	if err != nil {
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
-	configBytes, err := DecodeConfig(server)
+	rawConfigBytes, err := DecodeConfig(server)
 	if err != nil {
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
+	}
+
+	configBytes, stripped := SanitizeOpenVPNConfig(rawConfigBytes)
+	if len(stripped) > 0 {
+		c.appendLog("WARN", fmt.Sprintf("Sanitized untrusted OpenVPN directives: %s", strings.Join(stripped, ", ")))
 	}
 
 	runtimeDir, err := runtimeCacheDir()
 	if err != nil {
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
-	ovpnPath := filepath.Join(runtimeDir, "active.ovpn")
+	sessionID, err := randomHex(6)
+	if err != nil {
+		c.setError(&server, err.Error())
+		return nil, err
+	}
+
+	ovpnPath := filepath.Join(runtimeDir, "session-"+sessionID+".ovpn")
 	if err := os.WriteFile(ovpnPath, configBytes, 0o600); err != nil {
 		err = fmt.Errorf("failed to write OpenVPN profile: %w", err)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
 	password, err := randomHex(16)
 	if err != nil {
 		_ = os.Remove(ovpnPath)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
-	authPath := filepath.Join(runtimeDir, "mgmt.auth")
+	authPath := filepath.Join(runtimeDir, "session-"+sessionID+".auth")
 	if err := os.WriteFile(authPath, []byte(password+"\n"), 0o600); err != nil {
 		_ = os.Remove(ovpnPath)
 		err = fmt.Errorf("failed to write management credentials: %w", err)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -177,7 +319,7 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 		_ = os.Remove(authPath)
 		err = fmt.Errorf("failed to open management listener: %w", err)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 
@@ -188,7 +330,13 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 		"--management", "127.0.0.1", strconv.Itoa(port), authPath,
 		"--auth-nocache",
 	}
-	if opts.LegacyCiphers && supportsDataCiphers(bin) {
+	args = append(args, platformDNSArgs(opts.DNSLeakProtection)...)
+
+	checkCipher := c.checkCipherFn
+	if checkCipher == nil {
+		checkCipher = supportsDataCiphers
+	}
+	if opts.LegacyCiphers && checkCipher(bin) {
 		args = append(args, "--data-ciphers", defaultCiphers)
 	}
 	for _, extra := range opts.ExtraArgs {
@@ -198,14 +346,18 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd, err := buildElevatedCmd(ctx, bin, args)
+	buildFn := c.buildCmdFn
+	if buildFn == nil {
+		buildFn = buildElevatedCmd
+	}
+	cmd, err := buildFn(ctx, bin, args)
 	if err != nil {
 		cancel()
 		_ = ln.Close()
 		_ = os.Remove(ovpnPath)
 		_ = os.Remove(authPath)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
 	var stderrBuf bytes.Buffer
@@ -218,17 +370,18 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 		_ = os.Remove(authPath)
 		err = fmt.Errorf("failed to start OpenVPN: %w", err)
 		c.setError(&server, err.Error())
-		return err
+		return nil, err
 	}
 
 	srvCopy := server
 	sess := &activeSession{
-		cancel:   cancel,
-		listener: ln,
-		cmd:      cmd,
-		done:     make(chan struct{}),
-		ovpnPath: ovpnPath,
-		authPath: authPath,
+		cancel:      cancel,
+		listener:    ln,
+		cmd:         cmd,
+		done:        make(chan struct{}),
+		connectedCh: make(chan struct{}),
+		ovpnPath:    ovpnPath,
+		authPath:    authPath,
 	}
 
 	c.mu.Lock()
@@ -247,12 +400,24 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 		cb(st)
 	}
 
-	go c.runSession(sess, srvCopy, password, &stderrBuf)
-	return nil
+	timeout := opts.ConnectTimeout
+	if timeout <= 0 {
+		timeout = defaultConnectTimeout
+	}
+
+	go c.runSession(sess, srvCopy, password, timeout, &stderrBuf)
+	return sess, nil
 }
 
 // Disconnect terminates the active VPN tunnel cleanly via OpenVPN's management interface.
 func (c *Connector) Disconnect() error {
+	c.cancelFailover()
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	return c.disconnectLocked()
+}
+
+func (c *Connector) disconnectLocked() error {
 	c.mu.Lock()
 	sess := c.session
 	if sess == nil {
@@ -270,7 +435,7 @@ func (c *Connector) Disconnect() error {
 		return nil
 	}
 
-	sess.userDisconnect = true
+	sess.userDisconnect.Store(true)
 	c.status.State = StateDisconnecting
 	c.status.Detail = "Disconnecting..."
 	cb := c.onStatus
@@ -315,7 +480,7 @@ func (c *Connector) Disconnect() error {
 	return nil
 }
 
-func (c *Connector) runSession(sess *activeSession, server Server, password string, stderrBuf *bytes.Buffer) {
+func (c *Connector) runSession(sess *activeSession, server Server, password string, connectTimeout time.Duration, stderrBuf *bytes.Buffer) {
 	defer close(sess.done)
 	defer func() {
 		sess.cancel()
@@ -350,7 +515,7 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 	case res := <-accepted:
 		_ = sess.listener.Close()
 		if res.err != nil {
-			if sess.userDisconnect {
+			if sess.userDisconnect.Load() {
 				c.setDisconnected("")
 				return
 			}
@@ -360,12 +525,13 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 		conn = res.conn
 	case waitErr := <-cmdDone:
 		_ = sess.listener.Close()
-		if sess.userDisconnect {
+		if sess.userDisconnect.Load() {
 			c.setDisconnected("")
 			return
 		}
 		stderrStr := strings.TrimSpace(stderrBuf.String())
 		if isAuthCancelled(waitErr, stderrStr) {
+			sess.authCancelled.Store(true)
 			c.appendLog("WARN", "Administrator authentication was cancelled.")
 			c.setDisconnected("Authentication cancelled")
 			return
@@ -407,6 +573,45 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 		st.Detail = "Establishing tunnel..."
 	})
 
+	// Start connection timeout watchdog after authentication succeeds.
+	stopTimeout := make(chan struct{})
+	defer close(stopTimeout)
+	if connectTimeout > 0 {
+		go func() {
+			timer := time.NewTimer(connectTimeout)
+			defer timer.Stop()
+			select {
+			case <-sess.connectedCh:
+				return
+			case <-stopTimeout:
+				return
+			case <-timer.C:
+				if sess.userDisconnect.Load() {
+					return
+				}
+				sess.timedOut.Store(true)
+				c.appendLog("ERROR", fmt.Sprintf("Connection timed out after %ds", int(connectTimeout.Seconds())))
+				sess.mgmtMu.Lock()
+				if sess.mgmtConn != nil {
+					_ = sess.mgmtConn.SetWriteDeadline(time.Now().Add(time.Second))
+					_, _ = sess.mgmtConn.Write([]byte("signal SIGTERM\n"))
+				}
+				sess.mgmtMu.Unlock()
+				// Fallback close if OpenVPN ignores SIGTERM.
+				select {
+				case <-stopTimeout:
+				case <-time.After(2 * time.Second):
+					sess.cancel()
+					sess.mgmtMu.Lock()
+					if sess.mgmtConn != nil {
+						_ = sess.mgmtConn.Close()
+					}
+					sess.mgmtMu.Unlock()
+				}
+			}
+		}()
+	}
+
 	var lastBytesIn, lastBytesOut uint64
 	var lastByteTime time.Time
 	var exitError string
@@ -437,9 +642,14 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 	case <-time.After(2 * time.Second):
 	}
 
-	if sess.userDisconnect {
+	if sess.userDisconnect.Load() {
 		c.appendLog("INFO", "VPN disconnected cleanly.")
 		c.setDisconnected("")
+		return
+	}
+
+	if sess.timedOut.Load() {
+		c.setError(&server, fmt.Sprintf("Connection timed out after %ds (server unreachable or overloaded)", int(connectTimeout.Seconds())))
 		return
 	}
 
@@ -538,6 +748,7 @@ func (c *Connector) handleStateLine(sess *activeSession, server Server, payload 
 		})
 	case "CONNECTED":
 		wasConnected := c.Status().State == StateConnected
+		sess.markConnected()
 		c.updateStatus(func(st *Status) {
 			st.State = StateConnected
 			if localIP != "" {
@@ -559,7 +770,7 @@ func (c *Connector) handleStateLine(sess *activeSession, server Server, payload 
 			st.Detail = "Reconnecting..."
 		})
 	case "EXITING":
-		if !sess.userDisconnect && desc != "" && desc != "SIGTERM" && desc != "exit-with-notification" {
+		if !sess.userDisconnect.Load() && desc != "" && desc != "SIGTERM" && desc != "exit-with-notification" {
 			*exitError = fmt.Sprintf("Connection closed (%s)", desc)
 		}
 	}

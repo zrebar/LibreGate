@@ -13,6 +13,7 @@ type Server struct {
 	CountryCode   string `json:"country_code"`
 	SpeedBps      int64  `json:"speed_bps"`
 	PingMs        int    `json:"ping_ms"`
+	LocalPingMs   int    `json:"local_ping_ms,omitempty"`
 	Score         int    `json:"score"`
 	Sessions      int    `json:"sessions"`
 	UptimeMs      int64  `json:"uptime_ms"`
@@ -23,7 +24,17 @@ type Server struct {
 	Message       string `json:"message,omitempty"`
 	Protocol      string `json:"protocol"`
 	Port          int    `json:"port"`
+	Custom        bool   `json:"custom,omitempty"`
 	OpenVPNBase64 string `json:"openvpn_base64"`
+}
+
+// EffectivePingMs returns the measured local client latency when available,
+// otherwise falling back to the VPN Gate reported ping.
+func (s Server) EffectivePingMs() int {
+	if s.LocalPingMs > 0 {
+		return s.LocalPingMs
+	}
+	return s.PingMs
 }
 
 // Key returns a stable identifier for a server (used for favorites & active tracking).

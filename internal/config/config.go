@@ -17,14 +17,26 @@ const (
 
 // Settings holds persisted user preferences for LibreGate.
 type Settings struct {
-	VPNCommand    string   `json:"vpn_command"`
-	Theme         string   `json:"theme"`
-	AutoRefresh   bool     `json:"auto_refresh"`
-	LegacyCiphers bool     `json:"legacy_ciphers"`
-	ExtraArgs     []string `json:"extra_args,omitempty"`
-	Favorites     []string `json:"favorites,omitempty"`
-	SortBy        string   `json:"sort_by,omitempty"`
-	SortAsc       bool     `json:"sort_asc"`
+	VPNCommand        string   `json:"vpn_command"`
+	Theme             string   `json:"theme"`
+	AutoRefresh       bool     `json:"auto_refresh"`
+	LegacyCiphers     bool     `json:"legacy_ciphers"`
+	DNSLeakProtection bool     `json:"dns_leak_protection"`
+	AllowHTTPFallback bool     `json:"allow_http_fallback"`
+	AutoFailover      bool     `json:"auto_failover"`
+	ConnectTimeoutSec int      `json:"connect_timeout_sec"`
+	MinimizeToTray    bool     `json:"minimize_to_tray"`
+	AutoConnect       bool     `json:"auto_connect"`
+	PreferredCountry  string   `json:"preferred_country,omitempty"`
+	MirrorURLs        []string `json:"mirror_urls,omitempty"`
+	ProxyURL          string   `json:"proxy_url,omitempty"`
+	ExtraArgs         []string `json:"extra_args,omitempty"`
+	Favorites         []string `json:"favorites,omitempty"`
+	RecentServers     []string `json:"recent_servers,omitempty"`
+	SortBy            string   `json:"sort_by,omitempty"`
+	SortAsc           bool     `json:"sort_asc"`
+	WindowWidth       float32  `json:"window_width,omitempty"`
+	WindowHeight      float32  `json:"window_height,omitempty"`
 }
 
 // Config manages thread-safe access and atomic persistence of Settings.
@@ -38,12 +50,20 @@ type Config struct {
 func Default() *Config {
 	return &Config{
 		Settings: Settings{
-			VPNCommand:    "",
-			Theme:         ThemeSystem,
-			AutoRefresh:   true,
-			LegacyCiphers: true,
-			SortBy:        "score",
-			SortAsc:       false,
+			VPNCommand:        "",
+			Theme:             ThemeSystem,
+			AutoRefresh:       true,
+			LegacyCiphers:     true,
+			DNSLeakProtection: true,
+			AllowHTTPFallback: false,
+			AutoFailover:      true,
+			ConnectTimeoutSec: 25,
+			MinimizeToTray:    false,
+			AutoConnect:       false,
+			SortBy:            "score",
+			SortAsc:           false,
+			WindowWidth:       1080,
+			WindowHeight:      700,
 		},
 	}
 }
@@ -94,6 +114,17 @@ func (c *Config) normalize() {
 	}
 	if c.SortBy == "" {
 		c.SortBy = "score"
+	}
+	if c.ConnectTimeoutSec < 5 {
+		c.ConnectTimeoutSec = 25
+	} else if c.ConnectTimeoutSec > 120 {
+		c.ConnectTimeoutSec = 120
+	}
+	if c.WindowWidth < 720 {
+		c.WindowWidth = 1080
+	}
+	if c.WindowHeight < 480 {
+		c.WindowHeight = 700
 	}
 }
 
@@ -155,6 +186,23 @@ func (c *Config) ToggleFavorite(key string) bool {
 	return true
 }
 
+// AddRecent records a server key at the front of the recent connections list (max 10).
+func (c *Config) AddRecent(key string) {
+	if key == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if idx := slices.Index(c.RecentServers, key); idx >= 0 {
+		c.RecentServers = slices.Delete(c.RecentServers, idx, idx+1)
+	}
+	c.RecentServers = append([]string{key}, c.RecentServers...)
+	if len(c.RecentServers) > 10 {
+		c.RecentServers = c.RecentServers[:10]
+	}
+}
+
 // Snapshot returns a lock-free copy of the current Settings.
 func (c *Config) Snapshot() Settings {
 	c.mu.RLock()
@@ -162,6 +210,8 @@ func (c *Config) Snapshot() Settings {
 	cp := c.Settings
 	cp.ExtraArgs = slices.Clone(c.ExtraArgs)
 	cp.Favorites = slices.Clone(c.Favorites)
+	cp.MirrorURLs = slices.Clone(c.MirrorURLs)
+	cp.RecentServers = slices.Clone(c.RecentServers)
 	return cp
 }
 

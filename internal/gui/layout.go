@@ -10,14 +10,14 @@ type colSpec struct {
 
 // serverColumns defines the shared column proportions for both the sticky header and every list row.
 var serverColumns = []colSpec{
-	{fixed: 38},   // Favorite star
-	{weight: 1.1}, // Country
-	{weight: 1.5}, // Server hostname + IP
-	{fixed: 102},  // Speed
-	{fixed: 74},   // Ping
-	{fixed: 88},   // Protocol + Port
-	{fixed: 72},   // Score
-	{fixed: 108},  // Action button
+	{fixed: 38},    // Favorite star
+	{weight: 1.15}, // Country badge + name
+	{weight: 1.45}, // Server hostname + IP
+	{fixed: 100},   // Speed
+	{fixed: 82},    // Ping
+	{fixed: 92},    // Protocol + Port pill
+	{fixed: 68},    // Score
+	{fixed: 112},   // Action button
 }
 
 type columnLayout struct {
@@ -26,7 +26,7 @@ type columnLayout struct {
 }
 
 func newServerRowLayout() fyne.Layout {
-	return &columnLayout{cols: serverColumns, gap: 6}
+	return &columnLayout{cols: serverColumns, gap: 8}
 }
 
 func (l *columnLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
@@ -48,7 +48,7 @@ func (l *columnLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	if len(objects) > 1 {
 		minW += l.gap * float32(len(objects)-1)
 	}
-	return fyne.NewSize(minW, max(minH, 36))
+	return fyne.NewSize(minW, max(minH, 42))
 }
 
 func (l *columnLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {

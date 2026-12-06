@@ -10,7 +10,7 @@ import (
 	"github.com/zrebar/LibreGate/internal/vpn"
 )
 
-// libreTheme provides a refined, modern color palette and spacing for LibreGate.
+// libreTheme provides a refined, high-contrast modern palette and spacing for LibreGate.
 type libreTheme struct {
 	base fyne.Theme
 	mode string // config.ThemeSystem, config.ThemeDark, config.ThemeLight
@@ -39,17 +39,19 @@ func (t *libreTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 	if v == theme.VariantLight {
 		switch name {
 		case theme.ColorNameBackground:
-			return color.NRGBA{R: 248, G: 250, B: 252, A: 255} // #F8FAFC
+			return color.NRGBA{R: 241, G: 245, B: 249, A: 255} // #F1F5F9
 		case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
-			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+			return color.NRGBA{R: 255, G: 255, B: 255, A: 255} // #FFFFFF
 		case theme.ColorNameInputBackground:
 			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		case theme.ColorNameInputBorder:
+			return color.NRGBA{R: 203, G: 213, B: 225, A: 255} // #CBD5E1
 		case theme.ColorNameButton:
 			return color.NRGBA{R: 226, G: 232, B: 240, A: 255} // #E2E8F0
 		case theme.ColorNameHover:
-			return color.NRGBA{R: 226, G: 232, B: 240, A: 180}
+			return color.NRGBA{R: 203, G: 213, B: 225, A: 140}
 		case theme.ColorNameSelection:
-			return color.NRGBA{R: 37, G: 99, B: 235, A: 35}
+			return color.NRGBA{R: 37, G: 99, B: 235, A: 38}
 		case theme.ColorNamePrimary:
 			return color.NRGBA{R: 37, G: 99, B: 235, A: 255} // #2563EB
 		case theme.ColorNameSuccess:
@@ -59,29 +61,33 @@ func (t *libreTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 		case theme.ColorNameError:
 			return color.NRGBA{R: 220, G: 38, B: 38, A: 255} // #DC2626
 		case theme.ColorNameSeparator:
-			return color.NRGBA{R: 226, G: 232, B: 240, A: 255}
+			return color.NRGBA{R: 203, G: 213, B: 225, A: 255} // #CBD5E1
 		case theme.ColorNameForeground:
 			return color.NRGBA{R: 15, G: 23, B: 42, A: 255} // #0F172A
+		case theme.ColorNamePlaceHolder:
+			return color.NRGBA{R: 100, G: 116, B: 139, A: 255} // #64748B
 		case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError, theme.ColorNameForegroundOnSuccess:
 			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		}
 		return t.base.Color(name, v)
 	}
 
-	// Dark theme palette
+	// Dark theme palette (refined deep obsidian & slate)
 	switch name {
 	case theme.ColorNameBackground:
-		return color.NRGBA{R: 15, G: 20, B: 28, A: 255} // #0F141C
+		return color.NRGBA{R: 11, G: 17, B: 32, A: 255} // #0B1120
 	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
-		return color.NRGBA{R: 23, G: 30, B: 42, A: 255} // #171E2A
+		return color.NRGBA{R: 19, G: 28, B: 46, A: 255} // #131C2E
 	case theme.ColorNameInputBackground:
-		return color.NRGBA{R: 24, G: 32, B: 45, A: 255} // #18202D
+		return color.NRGBA{R: 15, G: 23, B: 42, A: 255} // #0F172A
+	case theme.ColorNameInputBorder:
+		return color.NRGBA{R: 51, G: 65, B: 85, A: 255} // #334155
 	case theme.ColorNameButton:
-		return color.NRGBA{R: 33, G: 43, B: 59, A: 255} // #212B3B
+		return color.NRGBA{R: 30, G: 41, B: 59, A: 255} // #1E293B
 	case theme.ColorNameHover:
-		return color.NRGBA{R: 45, G: 58, B: 79, A: 180}
+		return color.NRGBA{R: 51, G: 65, B: 85, A: 160}
 	case theme.ColorNameSelection:
-		return color.NRGBA{R: 59, G: 130, B: 246, A: 55}
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 60}
 	case theme.ColorNamePrimary:
 		return color.NRGBA{R: 59, G: 130, B: 246, A: 255} // #3B82F6
 	case theme.ColorNameSuccess:
@@ -89,9 +95,9 @@ func (t *libreTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 	case theme.ColorNameWarning:
 		return color.NRGBA{R: 245, G: 158, B: 11, A: 255} // #F59E0B
 	case theme.ColorNameError:
-		return color.NRGBA{R: 220, G: 38, B: 38, A: 255} // #DC2626
+		return color.NRGBA{R: 239, G: 68, B: 68, A: 255} // #EF4444
 	case theme.ColorNameSeparator:
-		return color.NRGBA{R: 36, G: 47, B: 64, A: 255}
+		return color.NRGBA{R: 30, G: 41, B: 59, A: 255} // #1E293B
 	case theme.ColorNameForeground:
 		return color.NRGBA{R: 241, G: 245, B: 249, A: 255} // #F1F5F9
 	case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError, theme.ColorNameForegroundOnSuccess:
@@ -118,17 +124,17 @@ func (t *libreTheme) Icon(name fyne.ThemeIconName) fyne.Resource {
 func (t *libreTheme) Size(name fyne.ThemeSizeName) float32 {
 	switch name {
 	case theme.SizeNamePadding:
-		return 5
+		return 6
 	case theme.SizeNameInnerPadding:
-		return 8
+		return 9
 	case theme.SizeNameInputRadius:
-		return 7
+		return 8
 	case theme.SizeNameText:
 		return 13.5
 	case theme.SizeNameSubHeadingText:
 		return 15.5
 	case theme.SizeNameHeadingText:
-		return 18
+		return 19
 	}
 	return t.base.Size(name)
 }
@@ -149,4 +155,58 @@ func stateAccentColor(state vpn.ConnectionState) color.NRGBA {
 
 func surfaceCardColor() color.Color {
 	return theme.Color(theme.ColorNameOverlayBackground)
+}
+
+func surfaceBorderColor() color.Color {
+	return theme.Color(theme.ColorNameSeparator)
+}
+
+func mutedTextColor() color.Color {
+	return theme.Color(theme.ColorNamePlaceHolder)
+}
+
+func primaryTextColor() color.Color {
+	return theme.Color(theme.ColorNameForeground)
+}
+
+func pingQualityColor(ms int) color.Color {
+	switch {
+	case ms <= 0:
+		return mutedTextColor()
+	case ms <= 60:
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // Emerald
+	case ms <= 150:
+		return color.NRGBA{R: 245, G: 158, B: 11, A: 255} // Amber
+	default:
+		return color.NRGBA{R: 239, G: 68, B: 68, A: 255} // Red
+	}
+}
+
+func speedQualityColor(bps int64) color.Color {
+	switch {
+	case bps >= 150_000_000:
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // Emerald
+	case bps >= 40_000_000:
+		return color.NRGBA{R: 56, G: 189, B: 248, A: 255} // Sky
+	default:
+		return primaryTextColor()
+	}
+}
+
+func protocolBadgeColor(proto string) color.NRGBA {
+	switch proto {
+	case "TCP":
+		return color.NRGBA{R: 59, G: 130, B: 246, A: 42}
+	case "UDP":
+		return color.NRGBA{R: 139, G: 92, B: 246, A: 42}
+	default:
+		return color.NRGBA{R: 100, G: 116, B: 139, A: 32}
+	}
+}
+
+func countryBadgeBg(custom bool) color.NRGBA {
+	if custom {
+		return color.NRGBA{R: 16, G: 185, B: 129, A: 45}
+	}
+	return color.NRGBA{R: 59, G: 130, B: 246, A: 38}
 }

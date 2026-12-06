@@ -47,4 +47,15 @@ func TestLoadSaveAndFavorites(t *testing.T) {
 	if reloaded.ToggleFavorite("1.2.3.4") {
 		t.Fatal("expected second toggle to return false")
 	}
+
+	reloaded.AddRecent("10.0.0.1")
+	reloaded.AddRecent("10.0.0.2")
+	reloaded.AddRecent("10.0.0.1")
+	snap := reloaded.Snapshot()
+	if len(snap.RecentServers) != 2 || snap.RecentServers[0] != "10.0.0.1" {
+		t.Fatalf("unexpected recent servers order: %v", snap.RecentServers)
+	}
+	if !snap.DNSLeakProtection || !snap.AutoFailover || snap.AllowHTTPFallback || snap.ConnectTimeoutSec != 25 {
+		t.Fatalf("unexpected hardened defaults: %+v", snap)
+	}
 }

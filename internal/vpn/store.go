@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zrebar/LibreGate/pkg/vpngate"
@@ -23,10 +24,12 @@ type ServerCache struct {
 	Servers   []Server  `json:"servers"`
 }
 
-// Store fetches, parses, and caches VPN Gate server lists.
+// Store fetches, parses, and caches VPN Gate server lists and custom imported profiles.
 type Store struct {
-	client    *vpngate.Client
-	cachePath string
+	mu         sync.RWMutex
+	client     *vpngate.Client
+	cachePath  string
+	customPath string
 }
 
 // NewStore creates a Store backed by the OS user cache directory.
@@ -35,23 +38,40 @@ func NewStore(client *vpngate.Client) *Store {
 	if err != nil {
 		cacheDir = os.TempDir()
 	}
+	base := filepath.Join(cacheDir, "libregate")
 	return &Store{
-		client:    client,
-		cachePath: filepath.Join(cacheDir, "libregate", "servers.json"),
+		client:     client,
+		cachePath:  filepath.Join(base, "servers.json"),
+		customPath: filepath.Join(base, "custom_servers.json"),
 	}
 }
 
 // NewStoreWithPath creates a Store using a custom cache file path (useful for tests).
 func NewStoreWithPath(client *vpngate.Client, cachePath string) *Store {
 	return &Store{
-		client:    client,
-		cachePath: cachePath,
+		client:     client,
+		cachePath:  cachePath,
+		customPath: filepath.Join(filepath.Dir(cachePath), "custom_servers.json"),
 	}
+}
+
+// SetClient replaces the underlying VPN Gate API client (e.g., when mirror or proxy settings change).
+func (s *Store) SetClient(client *vpngate.Client) {
+	if client == nil {
+		return
+	}
+	s.mu.Lock()
+	s.client = client
+	s.mu.Unlock()
 }
 
 // Fetch retrieves fresh servers from VPN Gate, enriches them with OpenVPN metadata, and updates the cache.
 func (s *Store) Fetch(ctx context.Context) (ServerCache, error) {
-	raw, err := s.client.GetServers(ctx)
+	s.mu.RLock()
+	client := s.client
+	s.mu.RUnlock()
+
+	raw, err := client.GetServers(ctx)
 	if err != nil {
 		return ServerCache{}, err
 	}
@@ -143,13 +163,115 @@ func ExportConfig(server Server, destPath string) error {
 	return os.WriteFile(destPath, data, 0o600)
 }
 
+// ImportConfigBytes parses raw .ovpn profile bytes into a custom Server entry.
+func ImportConfigBytes(name string, raw []byte) (Server, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return Server{}, errors.New("OpenVPN profile is empty")
+	}
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	host, proto, port := extractOpenVPNFullMeta(raw)
+	cleanName := strings.TrimSuffix(filepath.Base(strings.TrimSpace(name)), filepath.Ext(strings.TrimSpace(name)))
+	if cleanName == "" {
+		cleanName = host
+	}
+	if cleanName == "" {
+		cleanName = "custom-ovpn"
+	}
+	if host == "" {
+		host = cleanName
+	}
+	return Server{
+		IP:            host,
+		Hostname:      cleanName,
+		Country:       "Custom Profile",
+		CountryCode:   "OVPN",
+		Protocol:      proto,
+		Port:          port,
+		Operator:      "Local Import",
+		LogType:       "Custom",
+		Custom:        true,
+		OpenVPNBase64: b64,
+	}, nil
+}
+
+// LoadCustomServers reads user-imported .ovpn profiles from disk.
+func (s *Store) LoadCustomServers() ([]Server, error) {
+	if s.customPath == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(s.customPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var servers []Server
+	if err := json.Unmarshal(data, &servers); err != nil {
+		return nil, err
+	}
+	return servers, nil
+}
+
+// SaveCustomServer adds or updates a custom imported profile on disk.
+func (s *Store) SaveCustomServer(srv Server) error {
+	srv.Custom = true
+	existing, _ := s.LoadCustomServers()
+	replaced := false
+	for i := range existing {
+		if existing[i].Key() == srv.Key() {
+			existing[i] = srv
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		existing = append([]Server{srv}, existing...)
+	}
+	return s.writeCustomServers(existing)
+}
+
+// DeleteCustomServer removes a custom imported profile by key.
+func (s *Store) DeleteCustomServer(key string) error {
+	existing, err := s.LoadCustomServers()
+	if err != nil {
+		return err
+	}
+	filtered := make([]Server, 0, len(existing))
+	for _, srv := range existing {
+		if srv.Key() != key {
+			filtered = append(filtered, srv)
+		}
+	}
+	return s.writeCustomServers(filtered)
+}
+
+func (s *Store) writeCustomServers(servers []Server) error {
+	if err := os.MkdirAll(filepath.Dir(s.customPath), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(servers, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.customPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.customPath)
+}
+
 // extractOpenVPNMeta extracts proto (TCP/UDP) and port from a base64 OpenVPN config.
 func extractOpenVPNMeta(b64 string) (proto string, port int) {
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
 	if err != nil {
 		return "", 0
 	}
+	_, proto, port = extractOpenVPNFullMeta(decoded)
+	return proto, port
+}
 
+func extractOpenVPNFullMeta(decoded []byte) (host string, proto string, port int) {
 	scanner := bufio.NewScanner(bytes.NewReader(decoded))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -169,15 +291,18 @@ func extractOpenVPNMeta(b64 string) (proto string, port int) {
 				proto = "UDP"
 			}
 		case "remote":
+			if host == "" {
+				host = fields[1]
+			}
 			if len(fields) >= 3 {
 				if p, err := strconv.Atoi(fields[2]); err == nil {
 					port = p
 				}
 			}
 		}
-		if proto != "" && port > 0 {
+		if host != "" && proto != "" && port > 0 {
 			break
 		}
 	}
-	return proto, port
+	return host, proto, port
 }

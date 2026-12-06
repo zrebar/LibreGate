@@ -17,6 +17,7 @@ var Version = "dev"
 
 func main() {
 	showVersion := flag.Bool("version", false, "Print LibreGate version and exit")
+	flag.Usage = printCLIHelp
 	flag.Parse()
 
 	if *showVersion {
@@ -30,9 +31,23 @@ func main() {
 		cfg = config.Default()
 	}
 
-	client := vpngate.NewClient()
+	snap := cfg.Snapshot()
+	client, err := vpngate.NewClientWithOptions(vpngate.ClientOptions{
+		MirrorURLs:        snap.MirrorURLs,
+		AllowHTTPFallback: snap.AllowHTTPFallback,
+		ProxyURL:          snap.ProxyURL,
+	})
+	if err != nil {
+		log.Printf("Warning: invalid network/proxy config, using default client: %v", err)
+		client = vpngate.NewClient()
+	}
+
 	store := vpn.NewStore(client)
 	connector := vpn.NewConnector()
+
+	if args := flag.Args(); len(args) > 0 {
+		os.Exit(runCLI(args, cfg, store, connector))
+	}
 
 	application := gui.NewApp(cfg, store, connector, Version)
 	if err := application.Run(); err != nil {

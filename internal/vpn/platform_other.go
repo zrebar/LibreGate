@@ -58,3 +58,7 @@ func isAuthCancelled(err error, stderr string) bool {
 	lower := strings.ToLower(stderr)
 	return strings.Contains(lower, "cancel") || strings.Contains(lower, "denied")
 }
+
+func platformDNSArgs(_ bool) []string {
+	return []string{"--script-security", "0"}
+}

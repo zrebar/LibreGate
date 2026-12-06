@@ -44,20 +44,14 @@ func TestStatusBarAndServerListInteraction(t *testing.T) {
 	var connectedCalled bool
 	var disconnectedCalled bool
 
-	sb := NewStatusBar(
-		func() { connectedCalled = true },
-		func() { disconnectedCalled = true },
-		func() {},
-		func() {},
-		func() {},
-	)
-	sl := NewServerListView(
-		cfg,
-		func(vpn.Server) { connectedCalled = true },
-		func() { disconnectedCalled = true },
-		func(vpn.Server) {},
-		func(string) {},
-	)
+	sb := NewStatusBar(StatusBarCallbacks{
+		OnQuickConnect: func() { connectedCalled = true },
+		OnDisconnect:   func() { disconnectedCalled = true },
+	})
+	sl := NewServerListView(cfg, ServerListCallbacks{
+		OnConnect:    func(vpn.Server) { connectedCalled = true },
+		OnDisconnect: func() { disconnectedCalled = true },
+	})
 
 	servers := testServers()
 	sl.SetServers(servers, time.Now())
@@ -86,6 +80,19 @@ func TestStatusBarAndServerListInteraction(t *testing.T) {
 		t.Fatalf("expected lowest ping (9ms) first, got %d", sl.filteredServers[0].PingMs)
 	}
 	sl.toggleHeaderSort(vpn.SortByScore)
+
+	// Test local ping update and preferred country candidates.
+	sl.UpdateLocalPing("185.220.101.4", 4)
+	sl.toggleHeaderSort(vpn.SortByPing)
+	if sl.filteredServers[0].IP != "185.220.101.4" || sl.filteredServers[0].LocalPingMs != 4 {
+		t.Fatalf("expected server with local ping 4ms first, got %+v", sl.filteredServers[0])
+	}
+	sl.toggleHeaderSort(vpn.SortByScore)
+
+	cands := sl.QuickConnectCandidates("DE")
+	if len(cands) != 1 || cands[0].CountryCode != "DE" {
+		t.Fatalf("expected DE candidate for preferred country, got %+v", cands)
+	}
 
 	// Test connected status updates on both StatusBar and ServerList.
 	srv := servers[0]

@@ -7,7 +7,7 @@ BUILD_DIR := dist
 GOARCH    := $(shell go env GOARCH)
 UNAME_M   := $(shell uname -m)
 
-.PHONY: all build run test vet fmt check clean install-linux uninstall-linux package-linux package-flatpak package-macos help
+.PHONY: all build run test vet fmt check clean install-linux uninstall-linux install-polkit uninstall-polkit package-linux package-flatpak package-macos help
 
 all: build
 
@@ -56,6 +56,14 @@ uninstall-linux: ## Remove user-local Linux installation
 	done
 	rm -f $(HOME)/.local/share/icons/hicolor/scalable/apps/$(APP_ID).svg
 	@echo "Uninstalled LibreGate from $(HOME)/.local"
+
+install-polkit: ## Install optional Linux Polkit rule for passwordless OpenVPN relay switching (requires sudo)
+	sudo install -Dm644 packaging/linux/90-libregate-openvpn.rules /etc/polkit-1/rules.d/90-libregate-openvpn.rules
+	@echo "Installed Polkit rule to /etc/polkit-1/rules.d/90-libregate-openvpn.rules"
+
+uninstall-polkit: ## Remove optional Linux Polkit rule (requires sudo)
+	sudo rm -f /etc/polkit-1/rules.d/90-libregate-openvpn.rules
+	@echo "Removed Polkit rule"
 
 package-linux: build ## Build Linux AppImage and (if nfpm is installed) .deb, .rpm, .pkg.tar.zst, .apk
 	./packaging/linux/build-appimage.sh $(BUILD_DIR)/$(APP_NAME) $(VERSION) $(UNAME_M) $(BUILD_DIR)

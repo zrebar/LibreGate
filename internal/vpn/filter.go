@@ -76,8 +76,8 @@ func FilterAndSort(servers []Server, opts FilterOptions) []Server {
 
 		// Special case: unknown ping (<= 0) always sorts to the bottom when sorting by ping.
 		if sortField == SortByPing {
-			aValid := a.PingMs > 0
-			bValid := b.PingMs > 0
+			aValid := a.EffectivePingMs() > 0
+			bValid := b.EffectivePingMs() > 0
 			if aValid != bValid {
 				return aValid
 			}
@@ -114,7 +114,7 @@ func compareServers(a, b Server, field SortField) int {
 	case SortBySpeed:
 		return cmpInt64(a.SpeedBps, b.SpeedBps)
 	case SortByPing:
-		return cmpInt(a.PingMs, b.PingMs)
+		return cmpInt(a.EffectivePingMs(), b.EffectivePingMs())
 	case SortByCountry:
 		return strings.Compare(strings.ToLower(a.Country), strings.ToLower(b.Country))
 	case SortBySessions:
@@ -176,6 +176,19 @@ func UniqueCountries(servers []Server) []CountryCount {
 	return out
 }
 
+// RankedServers returns a copy of servers ordered from best to worst for Quick Connect failover.
+func RankedServers(servers []Server) []Server {
+	if len(servers) == 0 {
+		return nil
+	}
+	ranked := make([]Server, len(servers))
+	copy(ranked, servers)
+	sort.SliceStable(ranked, func(i, j int) bool {
+		return serverQualityRank(ranked[i]) > serverQualityRank(ranked[j])
+	})
+	return ranked
+}
+
 // BestServer selects the optimal server for Quick Connect from a candidate list.
 func BestServer(servers []Server) (Server, bool) {
 	if len(servers) == 0 {
@@ -195,8 +208,8 @@ func BestServer(servers []Server) (Server, bool) {
 func serverQualityRank(s Server) float64 {
 	// Combine VPN Gate score and bandwidth, preferring servers with known low ping.
 	rank := float64(s.Score) + float64(s.SpeedBps)/1_000_000.0*10_000.0
-	if s.PingMs > 0 {
-		rank += 500_000.0 / float64(s.PingMs+5)
+	if ping := s.EffectivePingMs(); ping > 0 {
+		rank += 500_000.0 / float64(ping+5)
 	}
 	return rank
 }

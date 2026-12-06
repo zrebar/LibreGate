@@ -73,3 +73,11 @@ func isAuthCancelled(err error, stderr string) bool {
 	lower := strings.ToLower(stderr)
 	return strings.Contains(lower, "canceled by the user") || strings.Contains(lower, "cancelled")
 }
+
+func platformDNSArgs(enabled bool) []string {
+	args := []string{"--script-security", "0"}
+	if enabled {
+		args = append(args, "--block-outside-dns")
+	}
+	return args
+}

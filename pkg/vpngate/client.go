@@ -6,17 +6,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	// DefaultAPIURL is the official VPN Gate CSV server list endpoint.
+	// DefaultAPIURL is the official VPN Gate CSV server list endpoint (HTTPS).
 	DefaultAPIURL = "https://www.vpngate.net/api/iphone/"
-	// FallbackAPIURL is used if HTTPS fails (e.g. restrictive networks).
+	// FallbackAPIURL is an unencrypted fallback used only when explicitly opted in.
 	FallbackAPIURL = "http://www.vpngate.net/api/iphone/"
 )
+
+// ClientOptions configures how Client connects to VPN Gate endpoints and mirrors.
+type ClientOptions struct {
+	// MirrorURLs are tried in order before the default official endpoint.
+	MirrorURLs []string
+	// AllowHTTPFallback enables falling back to plain HTTP if HTTPS fails.
+	AllowHTTPFallback bool
+	// ProxyURL specifies an optional HTTP, HTTPS, or SOCKS5 proxy for API requests.
+	ProxyURL string
+	// Timeout overrides the default 20-second HTTP request timeout.
+	Timeout time.Duration
+}
 
 // Server represents a single VPN relay returned by the VPN Gate API.
 type Server struct {
@@ -43,12 +56,54 @@ type Client struct {
 	urls       []string
 }
 
-// NewClient creates a VPN Gate API client with sensible timeouts.
+// NewClient creates a VPN Gate API client using HTTPS by default.
 func NewClient() *Client {
-	return &Client{
-		httpClient: &http.Client{Timeout: 20 * time.Second},
-		urls:       []string{DefaultAPIURL, FallbackAPIURL},
+	c, _ := NewClientWithOptions(ClientOptions{})
+	return c
+}
+
+// NewClientWithOptions creates a VPN Gate API client with custom mirrors, proxy, and fallback settings.
+func NewClientWithOptions(opts ClientOptions) (*Client, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 20 * time.Second
 	}
+
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if proxyStr := strings.TrimSpace(opts.ProxyURL); proxyStr != "" {
+		parsed, err := url.Parse(proxyStr)
+		if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+			return nil, fmt.Errorf("invalid proxy URL %q: expected scheme://host:port", proxyStr)
+		}
+		transport.Proxy = http.ProxyURL(parsed)
+	}
+
+	urls := make([]string, 0, len(opts.MirrorURLs)+2)
+	seen := make(map[string]bool)
+	addURL := func(raw string) {
+		u := strings.TrimSpace(raw)
+		if u == "" || seen[u] {
+			return
+		}
+		seen[u] = true
+		urls = append(urls, u)
+	}
+
+	for _, m := range opts.MirrorURLs {
+		addURL(m)
+	}
+	addURL(DefaultAPIURL)
+	if opts.AllowHTTPFallback {
+		addURL(FallbackAPIURL)
+	}
+
+	return &Client{
+		httpClient: &http.Client{
+			Timeout:   timeout,
+			Transport: transport,
+		},
+		urls: urls,
+	}, nil
 }
 
 // NewClientWithURL creates a client targeting a custom endpoint (useful for tests or mirrors).

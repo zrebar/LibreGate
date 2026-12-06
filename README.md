@@ -4,7 +4,7 @@
 
 # LibreGate
 
-**Free & Open Source Lightweight Cross-Platform Client for [VPN Gate](https://www.vpngate.net/) VPNGate for Linux and macOS**
+**Free & Open Source Lightweight Cross-Platform Client for [VPN Gate](https://www.vpngate.net/) (Linux, macOS, Windows & BSD)**
 
 *Connect to thousands of free public VPN relays worldwide in seconds, lightweight, portable, and built with Go & [Fyne](https://fyne.io/).*
 
@@ -63,13 +63,12 @@ Pick your operating system to get running in under a minute — grab the latest 
 
 | Category | Capabilities |
 | :--- | :--- |
-| **Always-Visible Status Bar** | Persistent top status bar with live state badge (`Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Error`), session timer, tunnel & verified public IP, and live download/upload speed. |
-| **1-Click Connect & Disconnect** | **Quick Connect** automatically selects the best-ranked relay. Disconnect cleanly from the top bar, active server row, or OS system tray — without a second password prompt. |
-| **Instant Search, Filter & Sort** | Filter servers by **Country**, **Protocol** (`TCP` / `UDP`), **Favorites**, or instant keyword search (country, code, hostname, IP, operator). Sort by **Score**, **Speed**, **Ping**, **Country**, **Sessions**, or **Uptime**. |
-| **True Cross-Platform Native Integration** | Native privilege elevation on every OS (`pkexec` on Linux, Touch ID / Administrator prompt via `osascript` on macOS, UAC on Windows, `pkexec`/`doas` on BSD) plus OS system tray support. |
-| **Modern OpenVPN Ready** | Built-in cipher negotiation (`AES-128-CBC` + modern AEAD ciphers) for OpenVPN 2.5, 2.6, and 2.7+, automatic Homebrew path detection on Apple Silicon & Intel Macs, and Flatpak host bridging. |
-| **Power-User Tools** | Star favorite servers, stream live **OpenVPN Logs** in-app, inspect server details (operator, uptime, log policy), copy IPs, export `.ovpn` files, and choose **System / Dark / Light** themes. |
-| **Clean & Safe Lifecycle** | Automatically disconnects active tunnels on exit and stores config/cache exclusively in standard OS directories with strict `0700`/`0600` permissions. |
+| **Always-Visible Status Bar** | Persistent top status card with live state badge (`Disconnected`, `Connecting`, `Connected`, `Reconnecting`, `Error`), session timer, verified public IP, live download/upload speed, and real-time throughput sparkline. |
+| **Smart Quick Connect & Failover** | **Quick Connect** picks the best-ranked relay (or your preferred country) and automatically fails over to the next candidate on timeout or `AUTH_FAILED`. Disconnect cleanly from the top bar, active row, or OS system tray — without a second password prompt. |
+| **Real Client-Side Ping & Filters** | Measure **actual TCP latency** from your machine with **Test Ping**, filter by **Country**, **Protocol** (`TCP` / `UDP`), **Favorites**, or instant keyword search, and sort by **Score**, **Speed**, **Ping**, **Country**, **Sessions**, or **Uptime**. |
+| **Hardened Security & DNS Protection** | Untrusted volunteer `.ovpn` profiles are sanitized before running OpenVPN (stripping `script-security`, `up`/`down`, `plugin`, `management`, etc.), HTTPS-only API fetch by default, plus platform **DNS leak protection** and one-click **IP & Tunnel Verification**. |
+| **Censorship-Resilient Networking** | Configure custom VPN Gate **API mirror URLs**, an **HTTP/SOCKS5 proxy** for server list fetching, or **import local `.ovpn` profiles** directly into the server list. |
+| **Headless CLI & Power-User Tools** | Run `libregate list`, `libregate connect --country JP`, or `libregate ip` from the terminal, minimize to a **dynamic status-badged system tray**, inspect read-only filterable **OpenVPN Logs**, and optionally install a **Linux Polkit rule** (`make install-polkit`) for passwordless relay switching. |
 
 ---
 
@@ -219,11 +218,20 @@ See [`packaging/README.md`](./packaging/README.md) for full store publishing ins
 
 ## 🧭 Usage
 
-1. Launch **LibreGate** — cached servers appear instantly while fresh relays refresh automatically from VPN Gate.
-2. Search or filter by **Country**, **Protocol** (`TCP` / `UDP`), or **Favorites**, and click any column header (`Country`, `Speed`, `Ping`, `Score`) to sort.
-3. Click **Connect** on any server — or click **Quick Connect** to pick the top-ranked relay automatically.
-4. Approve the native OS administrator prompt once to bring up the VPN tunnel.
-5. Track live status, duration, verified public IP, and bandwidth in the top bar, open **Logs** anytime, and click **Disconnect** when finished.
+### Desktop GUI
+1. Launch **LibreGate** — cached and custom imported servers appear instantly while fresh relays refresh automatically from VPN Gate.
+2. Search or filter by **Country**, **Protocol** (`TCP` / `UDP`), or **Favorites**, click **Test Ping** to measure real latency from your machine, and click any column header (`Country`, `Speed`, `Ping`, `Score`) to sort.
+3. Click **Connect** on any server — or click **Quick Connect** to pick the top-ranked relay automatically with smart failover.
+4. Approve the native OS administrator prompt once to bring up the VPN tunnel (on Linux, run `make install-polkit` if you want passwordless switching).
+5. Track live status, duration, verified public IP, bandwidth, and throughput sparkline in the top card, run **IP Check** or open **Logs** anytime, and click **Disconnect** when finished.
+
+### Headless CLI Mode
+```sh
+libregate list --country Japan --proto TCP --ping --limit 15
+libregate connect --country JP --failover
+libregate connect --ip 219.100.37.84
+libregate ip
+```
 
 ---
 

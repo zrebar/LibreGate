@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -28,6 +29,16 @@ var sortChoices = []sortChoice{
 	{"Uptime", vpn.SortByUptime},
 }
 
+// ServerListCallbacks groups actions wired into the ServerListView.
+type ServerListCallbacks struct {
+	OnConnect      func(vpn.Server)
+	OnDisconnect   func()
+	OnExport       func(vpn.Server)
+	OnDeleteCustom func(vpn.Server)
+	OnCopyIP       func(string)
+	OnProbePing    func([]vpn.Server)
+}
+
 // ServerListView manages search, filtering, multi-attribute sorting, the server list, and details footer.
 type ServerListView struct {
 	root fyne.CanvasObject
@@ -48,6 +59,7 @@ type ServerListView struct {
 	countrySelect  *widget.Select
 	protocolSelect *widget.Select
 	favFilterBtn   *widget.Button
+	pingBtn        *widget.Button
 	sortSelect     *widget.Select
 	sortDirBtn     *widget.Button
 
@@ -56,38 +68,27 @@ type ServerListView struct {
 	hdrPing    *widget.Button
 	hdrScore   *widget.Button
 
-	list        *widget.List
-	emptyLabel  *widget.Label
-	listStack   *fyne.Container
-	footer      *fyne.Container
-	detailLabel *widget.Label
-	copyIPBtn   *widget.Button
-	exportBtn   *widget.Button
-	countLabel  *widget.Label
+	list            *widget.List
+	emptyLabel      *widget.Label
+	listStack       *fyne.Container
+	footer          *fyne.Container
+	detailLabel     *widget.Label
+	copyIPBtn       *widget.Button
+	exportBtn       *widget.Button
+	deleteCustomBtn *widget.Button
+	countLabel      *widget.Label
 
-	onConnect    func(vpn.Server)
-	onDisconnect func()
-	onExport     func(vpn.Server)
-	onCopyIP     func(string)
+	cb ServerListCallbacks
 }
 
-func NewServerListView(
-	cfg *config.Config,
-	onConnect func(vpn.Server),
-	onDisconnect func(),
-	onExport func(vpn.Server),
-	onCopyIP func(string),
-) *ServerListView {
+func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListView {
 	snap := cfg.Snapshot()
 	sl := &ServerListView{
-		cfg:          cfg,
-		countryMap:   make(map[string]string),
-		sortBy:       vpn.SortField(snap.SortBy),
-		sortAsc:      snap.SortAsc,
-		onConnect:    onConnect,
-		onDisconnect: onDisconnect,
-		onExport:     onExport,
-		onCopyIP:     onCopyIP,
+		cfg:        cfg,
+		countryMap: make(map[string]string),
+		sortBy:     vpn.SortField(snap.SortBy),
+		sortAsc:    snap.SortAsc,
+		cb:         cb,
 	}
 	if sl.sortBy == "" {
 		sl.sortBy = vpn.SortByScore
@@ -132,6 +133,16 @@ func NewServerListView(
 		sl.applyFilters()
 	})
 
+	// Live client-side TCP ping probe button.
+	sl.pingBtn = widget.NewButtonWithIcon("Test Ping", theme.MediaReplayIcon(), func() {
+		if sl.cb.OnProbePing != nil && len(sl.filteredServers) > 0 {
+			targets := make([]vpn.Server, len(sl.filteredServers))
+			copy(targets, sl.filteredServers)
+			sl.cb.OnProbePing(targets)
+		}
+	})
+	sl.pingBtn.Importance = widget.MediumImportance
+
 	// Sort selector + direction toggle.
 	sortLabels := make([]string, len(sortChoices))
 	selectedSortLabel := sortChoices[0].label
@@ -163,7 +174,8 @@ func NewServerListView(
 			sl.countrySelect,
 			sl.protocolSelect,
 			sl.favFilterBtn,
-			widget.NewLabel("Sort:"),
+			sl.pingBtn,
+			widget.NewSeparator(),
 			sl.sortSelect,
 			sl.sortDirBtn,
 		),
@@ -173,35 +185,65 @@ func NewServerListView(
 	// Sticky table header aligned identically with rows.
 	headerBar := sl.buildHeaderBar()
 
-	// Virtualized server list.
+	// Virtualized server list with color-coded badges and high-contrast typography.
 	sl.list = widget.NewList(
 		func() int { return len(sl.filteredServers) },
 		func() fyne.CanvasObject {
 			favBtn := widget.NewButtonWithIcon("", iconStarOutline, nil)
 			favBtn.Importance = widget.LowImportance
 
+			// Country code pill + country name
+			codeBg := canvas.NewRectangle(countryBadgeBg(false))
+			codeBg.CornerRadius = 5
+			codeBg.SetMinSize(fyne.NewSize(36, 22))
+			codeTxt := canvas.NewText("JP", primaryTextColor())
+			codeTxt.TextSize = 11
+			codeTxt.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+			codeTxt.Alignment = fyne.TextAlignCenter
+			codePill := container.NewStack(codeBg, container.NewCenter(codeTxt))
+
 			countryLbl := widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 			countryLbl.Truncation = fyne.TextTruncateEllipsis
+			countryCell := container.NewBorder(nil, nil, container.NewCenter(codePill), nil, countryLbl)
 
 			serverLbl := widget.NewLabel("")
 			serverLbl.Truncation = fyne.TextTruncateEllipsis
 
-			speedLbl := widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
-			pingLbl := widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
-			protoLbl := widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Monospace: true})
-			scoreLbl := widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
+			speedTxt := canvas.NewText("", primaryTextColor())
+			speedTxt.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+			speedTxt.Alignment = fyne.TextAlignTrailing
+			speedTxt.TextSize = 12.5
+
+			pingTxt := canvas.NewText("", mutedTextColor())
+			pingTxt.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+			pingTxt.Alignment = fyne.TextAlignTrailing
+			pingTxt.TextSize = 12.5
+
+			protoBg := canvas.NewRectangle(protocolBadgeColor("TCP"))
+			protoBg.CornerRadius = 6
+			protoBg.SetMinSize(fyne.NewSize(84, 24))
+			protoTxt := canvas.NewText("", primaryTextColor())
+			protoTxt.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+			protoTxt.Alignment = fyne.TextAlignCenter
+			protoTxt.TextSize = 11.5
+			protoCell := container.NewCenter(container.NewStack(protoBg, container.NewCenter(protoTxt)))
+
+			scoreTxt := canvas.NewText("", mutedTextColor())
+			scoreTxt.TextStyle = fyne.TextStyle{Monospace: true}
+			scoreTxt.Alignment = fyne.TextAlignTrailing
+			scoreTxt.TextSize = 12.5
 
 			actionBtn := widget.NewButton("Connect", nil)
 			actionBtn.Importance = widget.MediumImportance
 
 			return container.New(newServerRowLayout(),
 				favBtn,
-				countryLbl,
+				countryCell,
 				serverLbl,
-				speedLbl,
-				pingLbl,
-				protoLbl,
-				scoreLbl,
+				speedTxt,
+				pingTxt,
+				protoCell,
+				scoreTxt,
 				actionBtn,
 			)
 		},
@@ -230,17 +272,69 @@ func NewServerListView(
 			}
 			favBtn.Refresh()
 
-			countryText := srv.Country
-			if srv.CountryCode != "" {
-				countryText = fmt.Sprintf("[%s] %s", srv.CountryCode, srv.Country)
+			// Country badge + label
+			countryCell := row[1].(*fyne.Container)
+			// Border container: Objects[0] is center (countryLbl), Objects[1] is left (Center(codePill))
+			var countryLbl *widget.Label
+			var codePill *fyne.Container
+			for _, child := range countryCell.Objects {
+				if lbl, ok := child.(*widget.Label); ok {
+					countryLbl = lbl
+				} else if c, ok := child.(*fyne.Container); ok && len(c.Objects) > 0 {
+					if stack, ok := c.Objects[0].(*fyne.Container); ok {
+						codePill = stack
+					}
+				}
 			}
-			row[1].(*widget.Label).SetText(countryText)
+			if codePill != nil && len(codePill.Objects) >= 2 {
+				codeBg := codePill.Objects[0].(*canvas.Rectangle)
+				codeBg.FillColor = countryBadgeBg(srv.Custom)
+				codeBg.Refresh()
+				codeCenter := codePill.Objects[1].(*fyne.Container)
+				codeTxt := codeCenter.Objects[0].(*canvas.Text)
+				code := srv.CountryCode
+				if code == "" {
+					code = "--"
+				}
+				codeTxt.Text = code
+				codeTxt.Color = primaryTextColor()
+				codeTxt.Refresh()
+			}
+			if countryLbl != nil {
+				countryLbl.SetText(srv.Country)
+			}
 
-			row[2].(*widget.Label).SetText(fmt.Sprintf("%s  (%s)", srv.Hostname, srv.IP))
-			row[3].(*widget.Label).SetText(vpn.FormatSpeed(srv.SpeedBps))
-			row[4].(*widget.Label).SetText(vpn.FormatPing(srv.PingMs))
-			row[5].(*widget.Label).SetText(srv.ProtocolDisplay())
-			row[6].(*widget.Label).SetText(vpn.FormatScore(srv.Score))
+			row[2].(*widget.Label).SetText(fmt.Sprintf("%s  •  %s", srv.Hostname, srv.IP))
+
+			speedTxt := row[3].(*canvas.Text)
+			speedTxt.Text = vpn.FormatSpeed(srv.SpeedBps)
+			speedTxt.Color = speedQualityColor(srv.SpeedBps)
+			speedTxt.Refresh()
+
+			pingTxt := row[4].(*canvas.Text)
+			effPing := srv.EffectivePingMs()
+			if srv.LocalPingMs > 0 {
+				pingTxt.Text = fmt.Sprintf("%d ms", srv.LocalPingMs)
+			} else {
+				pingTxt.Text = vpn.FormatPing(effPing)
+			}
+			pingTxt.Color = pingQualityColor(effPing)
+			pingTxt.Refresh()
+
+			protoCenter := row[5].(*fyne.Container)
+			protoStack := protoCenter.Objects[0].(*fyne.Container)
+			protoBg := protoStack.Objects[0].(*canvas.Rectangle)
+			protoBg.FillColor = protocolBadgeColor(srv.Protocol)
+			protoBg.Refresh()
+			protoTxt := protoStack.Objects[1].(*fyne.Container).Objects[0].(*canvas.Text)
+			protoTxt.Text = srv.ProtocolDisplay()
+			protoTxt.Color = primaryTextColor()
+			protoTxt.Refresh()
+
+			scoreTxt := row[6].(*canvas.Text)
+			scoreTxt.Text = vpn.FormatScore(srv.Score)
+			scoreTxt.Color = mutedTextColor()
+			scoreTxt.Refresh()
 
 			actionBtn := row[7].(*widget.Button)
 			isCurrent := sl.activeStatus.Server != nil && sl.activeStatus.Server.Key() == srv.Key()
@@ -249,12 +343,12 @@ func NewServerListView(
 				actionBtn.SetText("Disconnect")
 				actionBtn.Importance = widget.DangerImportance
 				actionBtn.Enable()
-				actionBtn.OnTapped = sl.onDisconnect
+				actionBtn.OnTapped = sl.cb.OnDisconnect
 			case isCurrent && (sl.activeStatus.State == vpn.StateConnecting || sl.activeStatus.State == vpn.StateReconnecting):
 				actionBtn.SetText("Cancel")
 				actionBtn.Importance = widget.DangerImportance
 				actionBtn.Enable()
-				actionBtn.OnTapped = sl.onDisconnect
+				actionBtn.OnTapped = sl.cb.OnDisconnect
 			case isCurrent && sl.activeStatus.State == vpn.StateDisconnecting:
 				actionBtn.SetText("Stopping...")
 				actionBtn.Importance = widget.LowImportance
@@ -265,7 +359,9 @@ func NewServerListView(
 				actionBtn.Enable()
 				s := srv
 				actionBtn.OnTapped = func() {
-					sl.onConnect(s)
+					if sl.cb.OnConnect != nil {
+						sl.cb.OnConnect(s)
+					}
 				}
 			}
 			actionBtn.Refresh()
@@ -284,24 +380,32 @@ func NewServerListView(
 	sl.listStack = container.NewStack(sl.list, container.NewCenter(sl.emptyLabel))
 
 	// Bottom details & status footer.
-	sl.detailLabel = widget.NewLabel("Select a server to inspect operator, uptime, and export OpenVPN profile")
+	sl.detailLabel = widget.NewLabel("Select a server to inspect operator, uptime, log policy, or export .ovpn")
 	sl.detailLabel.Truncation = fyne.TextTruncateEllipsis
 
 	sl.copyIPBtn = widget.NewButtonWithIcon("Copy IP", theme.ContentCopyIcon(), func() {
-		if sl.selectedServer != nil {
-			sl.onCopyIP(sl.selectedServer.IP)
+		if sl.selectedServer != nil && sl.cb.OnCopyIP != nil {
+			sl.cb.OnCopyIP(sl.selectedServer.IP)
 		}
 	})
 	sl.copyIPBtn.Importance = widget.LowImportance
 	sl.copyIPBtn.Hide()
 
 	sl.exportBtn = widget.NewButtonWithIcon("Export .ovpn", theme.DocumentSaveIcon(), func() {
-		if sl.selectedServer != nil {
-			sl.onExport(*sl.selectedServer)
+		if sl.selectedServer != nil && sl.cb.OnExport != nil {
+			sl.cb.OnExport(*sl.selectedServer)
 		}
 	})
 	sl.exportBtn.Importance = widget.LowImportance
 	sl.exportBtn.Hide()
+
+	sl.deleteCustomBtn = widget.NewButtonWithIcon("Delete", theme.DeleteIcon(), func() {
+		if sl.selectedServer != nil && sl.selectedServer.Custom && sl.cb.OnDeleteCustom != nil {
+			sl.cb.OnDeleteCustom(*sl.selectedServer)
+		}
+	})
+	sl.deleteCustomBtn.Importance = widget.DangerImportance
+	sl.deleteCustomBtn.Hide()
 
 	sl.countLabel = widget.NewLabelWithStyle("0 servers", fyne.TextAlignTrailing, fyne.TextStyle{Monospace: true})
 
@@ -312,7 +416,7 @@ func NewServerListView(
 				nil,
 				nil,
 				nil,
-				container.NewHBox(sl.copyIPBtn, sl.exportBtn, widget.NewSeparator(), sl.countLabel),
+				container.NewHBox(sl.copyIPBtn, sl.exportBtn, sl.deleteCustomBtn, widget.NewSeparator(), sl.countLabel),
 				sl.detailLabel,
 			),
 		),
@@ -332,6 +436,41 @@ func NewServerListView(
 
 func (sl *ServerListView) Object() fyne.CanvasObject {
 	return sl.root
+}
+
+func (sl *ServerListView) RefreshTheme() {
+	sl.list.Refresh()
+}
+
+func (sl *ServerListView) SetProbing(busy bool, progress string) {
+	if busy {
+		sl.pingBtn.Disable()
+		if progress != "" {
+			sl.pingBtn.SetText(progress)
+		} else {
+			sl.pingBtn.SetText("Pinging...")
+		}
+	} else {
+		sl.pingBtn.Enable()
+		sl.pingBtn.SetText("Test Ping")
+	}
+}
+
+// UpdateLocalPing stores a measured client-side latency for a server key and refreshes the list.
+func (sl *ServerListView) UpdateLocalPing(key string, ms int) {
+	for i := range sl.allServers {
+		if sl.allServers[i].Key() == key {
+			sl.allServers[i].LocalPingMs = ms
+			break
+		}
+	}
+	for i := range sl.filteredServers {
+		if sl.filteredServers[i].Key() == key {
+			sl.filteredServers[i].LocalPingMs = ms
+			sl.list.RefreshItem(i)
+			break
+		}
+	}
 }
 
 func (sl *ServerListView) buildHeaderBar() fyne.CanvasObject {
@@ -411,6 +550,21 @@ func (sl *ServerListView) updateHeaderLabels() {
 
 // SetServers updates the full server pool and refreshes dropdowns & filtered list.
 func (sl *ServerListView) SetServers(servers []vpn.Server, fetchedAt time.Time) {
+	// Preserve any previously measured local pings across refreshes.
+	prevPings := make(map[string]int, len(sl.allServers))
+	for _, s := range sl.allServers {
+		if s.LocalPingMs > 0 {
+			prevPings[s.Key()] = s.LocalPingMs
+		}
+	}
+	for i := range servers {
+		if servers[i].LocalPingMs == 0 {
+			if p, ok := prevPings[servers[i].Key()]; ok {
+				servers[i].LocalPingMs = p
+			}
+		}
+	}
+
 	sl.allServers = servers
 	sl.lastUpdated = fetchedAt
 
@@ -456,6 +610,31 @@ func (sl *ServerListView) BestVisibleServer() (vpn.Server, bool) {
 	return vpn.BestServer(sl.allServers)
 }
 
+// QuickConnectCandidates returns ranked candidate servers for Quick Connect (respecting preferredCountry when unfiltered).
+func (sl *ServerListView) QuickConnectCandidates(preferredCountry string) []vpn.Server {
+	pool := sl.filteredServers
+	if len(pool) == 0 {
+		pool = sl.allServers
+	}
+	if len(pool) == 0 {
+		return nil
+	}
+	// If the user has not explicitly filtered by country and configured a PreferredCountry, prioritize it.
+	if sl.selectedCountryName() == "" && strings.TrimSpace(preferredCountry) != "" {
+		pref := strings.TrimSpace(preferredCountry)
+		var matched []vpn.Server
+		for _, s := range pool {
+			if strings.EqualFold(s.Country, pref) || strings.EqualFold(s.CountryCode, pref) {
+				matched = append(matched, s)
+			}
+		}
+		if len(matched) > 0 {
+			return vpn.RankedServers(matched)
+		}
+	}
+	return vpn.RankedServers(pool)
+}
+
 func (sl *ServerListView) selectedCountryName() string {
 	if name, ok := sl.countryMap[sl.countrySelect.Selected]; ok {
 		return name
@@ -498,9 +677,10 @@ func (sl *ServerListView) applyFilters() {
 
 func (sl *ServerListView) updateDetailsFooter() {
 	if sl.selectedServer == nil {
-		sl.detailLabel.SetText("Select a server to inspect details or export its OpenVPN profile")
+		sl.detailLabel.SetText("Select a server to inspect operator, uptime, log policy, or export .ovpn")
 		sl.copyIPBtn.Hide()
 		sl.exportBtn.Hide()
+		sl.deleteCustomBtn.Hide()
 		if sl.footer != nil {
 			sl.footer.Refresh()
 		}
@@ -515,12 +695,21 @@ func (sl *ServerListView) updateDetailsFooter() {
 	if logPolicy == "" {
 		logPolicy = "Unknown"
 	}
+	pingInfo := ""
+	if s.LocalPingMs > 0 {
+		pingInfo = fmt.Sprintf("  •  Local Ping: %d ms", s.LocalPingMs)
+	}
 	sl.detailLabel.SetText(fmt.Sprintf(
-		"%s (%s)  •  Operator: %s  •  Uptime: %s  •  Sessions: %d  •  Logs: %s",
-		s.Hostname, s.IP, op, vpn.FormatUptime(s.UptimeMs), s.Sessions, logPolicy,
+		"%s (%s)  •  Operator: %s  •  Uptime: %s  •  Sessions: %d  •  Logs: %s%s",
+		s.Hostname, s.IP, op, vpn.FormatUptime(s.UptimeMs), s.Sessions, logPolicy, pingInfo,
 	))
 	sl.copyIPBtn.Show()
 	sl.exportBtn.Show()
+	if s.Custom {
+		sl.deleteCustomBtn.Show()
+	} else {
+		sl.deleteCustomBtn.Hide()
+	}
 	if sl.footer != nil {
 		sl.footer.Refresh()
 	}

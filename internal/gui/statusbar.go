@@ -2,6 +2,7 @@ package gui
 
 import (
 	"fmt"
+	"image/color"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -14,63 +15,138 @@ import (
 	"github.com/zrebar/LibreGate/internal/vpn"
 )
 
-// StatusBar renders the always-visible top VPN connection status card and primary controls.
-type StatusBar struct {
-	root         fyne.CanvasObject
-	cardBg       *canvas.Rectangle
-	accentStrip  *canvas.Rectangle
-	statusDot    *canvas.Circle
-	titleLabel   *widget.Label
-	detailLabel  *widget.Label
-	metricsLabel *widget.Label
-	primaryBtn   *widget.Button
-	refreshBtn   *widget.Button
-	logsBtn      *widget.Button
-	settingsBtn  *widget.Button
-	progressBar  *widget.ProgressBarInfinite
+const sparklineSamples = 18
 
-	status         vpn.Status
-	onQuickConnect func()
-	onDisconnect   func()
+// StatusBarCallbacks groups actions wired into the top StatusBar.
+type StatusBarCallbacks struct {
+	OnQuickConnect func()
+	OnDisconnect   func()
+	OnRefresh      func()
+	OnIPCheck      func()
+	OnImportOVPN   func()
+	OnLogs         func()
+	OnSettings     func()
 }
 
-func NewStatusBar(onQuickConnect, onDisconnect, onRefresh, onLogs, onSettings func()) *StatusBar {
+// StatusBar renders the always-visible top VPN connection status card, live telemetry, and primary controls.
+type StatusBar struct {
+	root        fyne.CanvasObject
+	cardBg      *canvas.Rectangle
+	accentStrip *canvas.Rectangle
+	statusDot   *canvas.Circle
+	titleLabel  *canvas.Text
+	detailLabel *widget.Label
+
+	// Connected telemetry strip
+	telemetryBox *fyne.Container
+	durText      *canvas.Text
+	ipText       *canvas.Text
+	downText     *canvas.Text
+	upText       *canvas.Text
+	sparkBars    []*canvas.Rectangle
+	sparkHistory []uint64
+
+	primaryBtn  *widget.Button
+	refreshBtn  *widget.Button
+	ipCheckBtn  *widget.Button
+	importBtn   *widget.Button
+	logsBtn     *widget.Button
+	settingsBtn *widget.Button
+	progressBar *widget.ProgressBarInfinite
+
+	status vpn.Status
+}
+
+func NewStatusBar(cb StatusBarCallbacks) *StatusBar {
 	sb := &StatusBar{
-		status:         vpn.Status{State: vpn.StateDisconnected},
-		onQuickConnect: onQuickConnect,
-		onDisconnect:   onDisconnect,
+		status:       vpn.Status{State: vpn.StateDisconnected},
+		sparkHistory: make([]uint64, sparklineSamples),
 	}
 
 	sb.cardBg = canvas.NewRectangle(surfaceCardColor())
-	sb.cardBg.CornerRadius = 10
+	sb.cardBg.CornerRadius = 12
+	sb.cardBg.StrokeColor = surfaceBorderColor()
+	sb.cardBg.StrokeWidth = 1
 
 	sb.accentStrip = canvas.NewRectangle(stateAccentColor(vpn.StateDisconnected))
-	sb.accentStrip.SetMinSize(fyne.NewSize(5, 58))
+	sb.accentStrip.SetMinSize(fyne.NewSize(5, 48))
 	sb.accentStrip.CornerRadius = 3
 
 	sb.statusDot = canvas.NewCircle(stateAccentColor(vpn.StateDisconnected))
-	dotBox := container.NewGridWrap(fyne.NewSize(12, 12), sb.statusDot)
+	dotBox := container.NewGridWrap(fyne.NewSize(11, 11), sb.statusDot)
 
-	sb.titleLabel = widget.NewLabelWithStyle("Disconnected", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	sb.titleLabel = canvas.NewText("Disconnected", primaryTextColor())
+	sb.titleLabel.TextStyle = fyne.TextStyle{Bold: true}
+	sb.titleLabel.TextSize = 15.5
+
 	sb.detailLabel = widget.NewLabel("Select any server below or click Quick Connect")
 	sb.detailLabel.Truncation = fyne.TextTruncateEllipsis
 
-	sb.metricsLabel = widget.NewLabel("")
-	sb.metricsLabel.TextStyle = fyne.TextStyle{Monospace: true}
-	sb.metricsLabel.Hide()
+	// Telemetry strip (hidden while disconnected)
+	sb.durText = canvas.NewText("00:00:00", primaryTextColor())
+	sb.durText.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	sb.durText.TextSize = 12.5
+
+	sb.ipText = canvas.NewText("", mutedTextColor())
+	sb.ipText.TextStyle = fyne.TextStyle{Monospace: true}
+	sb.ipText.TextSize = 12.5
+
+	sb.downText = canvas.NewText("", color.NRGBA{R: 16, G: 185, B: 129, A: 255})
+	sb.downText.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	sb.downText.TextSize = 12.5
+
+	sb.upText = canvas.NewText("", color.NRGBA{R: 56, G: 189, B: 248, A: 255})
+	sb.upText.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
+	sb.upText.TextSize = 12.5
+
+	sparkObjs := make([]fyne.CanvasObject, sparklineSamples)
+	sb.sparkBars = make([]*canvas.Rectangle, sparklineSamples)
+	for i := range sparklineSamples {
+		bar := canvas.NewRectangle(color.NRGBA{R: 16, G: 185, B: 129, A: 170})
+		bar.CornerRadius = 2
+		sb.sparkBars[i] = bar
+		sparkObjs[i] = bar
+	}
+	sparkWidget := container.New(&sparklineLayout{maxHeight: 20, barWidth: 4, gap: 2.5}, sparkObjs...)
+
+	telemetryRow := container.NewHBox(
+		sb.durText,
+		widget.NewSeparator(),
+		sb.ipText,
+		widget.NewSeparator(),
+		sb.downText,
+		widget.NewSeparator(),
+		sb.upText,
+		layout.NewSpacer(),
+		sparkWidget,
+	)
+	sb.telemetryBox = container.NewVBox(
+		widget.NewSeparator(),
+		container.NewPadded(telemetryRow),
+	)
+	sb.telemetryBox.Hide()
 
 	sb.primaryBtn = widget.NewButtonWithIcon("Quick Connect", theme.LoginIcon(), func() {
 		if sb.status.State.IsActive() {
-			onDisconnect()
+			if cb.OnDisconnect != nil {
+				cb.OnDisconnect()
+			}
 		} else {
-			onQuickConnect()
+			if cb.OnQuickConnect != nil {
+				cb.OnQuickConnect()
+			}
 		}
 	})
 	sb.primaryBtn.Importance = widget.HighImportance
 
-	sb.refreshBtn = widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), onRefresh)
-	sb.logsBtn = widget.NewButtonWithIcon("Logs", theme.DocumentIcon(), onLogs)
-	sb.settingsBtn = widget.NewButtonWithIcon("", theme.SettingsIcon(), onSettings)
+	sb.refreshBtn = widget.NewButtonWithIcon("Refresh", theme.ViewRefreshIcon(), cb.OnRefresh)
+	sb.ipCheckBtn = widget.NewButtonWithIcon("IP Check", theme.SearchIcon(), cb.OnIPCheck)
+	sb.ipCheckBtn.Importance = widget.LowImportance
+	sb.importBtn = widget.NewButtonWithIcon("Import", theme.FolderOpenIcon(), cb.OnImportOVPN)
+	sb.importBtn.Importance = widget.LowImportance
+	sb.logsBtn = widget.NewButtonWithIcon("Logs", theme.DocumentIcon(), cb.OnLogs)
+	sb.logsBtn.Importance = widget.LowImportance
+	sb.settingsBtn = widget.NewButtonWithIcon("", theme.SettingsIcon(), cb.OnSettings)
 
 	sb.progressBar = widget.NewProgressBarInfinite()
 	sb.progressBar.Stop()
@@ -84,13 +160,14 @@ func NewStatusBar(onQuickConnect, onDisconnect, onRefresh, onLogs, onSettings fu
 	infoCol := container.NewVBox(
 		titleRow,
 		sb.detailLabel,
-		sb.metricsLabel,
 	)
 
 	actions := container.NewHBox(
 		sb.primaryBtn,
 		widget.NewSeparator(),
 		sb.refreshBtn,
+		sb.ipCheckBtn,
+		sb.importBtn,
 		sb.logsBtn,
 		sb.settingsBtn,
 	)
@@ -105,6 +182,7 @@ func NewStatusBar(onQuickConnect, onDisconnect, onRefresh, onLogs, onSettings fu
 
 	cardContent := container.NewVBox(
 		container.NewPadded(headerRow),
+		sb.telemetryBox,
 		sb.progressBar,
 	)
 
@@ -118,7 +196,14 @@ func (sb *StatusBar) Object() fyne.CanvasObject {
 
 func (sb *StatusBar) RefreshTheme() {
 	sb.cardBg.FillColor = surfaceCardColor()
+	sb.cardBg.StrokeColor = surfaceBorderColor()
 	sb.cardBg.Refresh()
+	sb.titleLabel.Color = primaryTextColor()
+	sb.titleLabel.Refresh()
+	sb.durText.Color = primaryTextColor()
+	sb.durText.Refresh()
+	sb.ipText.Color = mutedTextColor()
+	sb.ipText.Refresh()
 }
 
 func (sb *StatusBar) SetRefreshing(busy bool) {
@@ -133,12 +218,19 @@ func (sb *StatusBar) SetRefreshing(busy bool) {
 
 // Update renders a new connection status snapshot. Must be called on the Fyne UI thread.
 func (sb *StatusBar) Update(st vpn.Status) {
+	prevState := sb.status.State
 	sb.status = st
 	accent := stateAccentColor(st.State)
 	sb.accentStrip.FillColor = accent
 	sb.accentStrip.Refresh()
 	sb.statusDot.FillColor = accent
 	sb.statusDot.Refresh()
+
+	if prevState != vpn.StateConnected && st.State == vpn.StateConnected {
+		for i := range sb.sparkHistory {
+			sb.sparkHistory[i] = 0
+		}
+	}
 
 	switch st.State {
 	case vpn.StateConnected:
@@ -151,10 +243,13 @@ func (sb *StatusBar) Update(st vpn.Status) {
 			title = fmt.Sprintf("Connected — %s (%s)", st.Server.Country, st.Server.CountryCode)
 			detail = fmt.Sprintf("%s  •  %s  •  %s", st.Server.Hostname, st.Server.IP, st.Server.ProtocolDisplay())
 		}
-		sb.titleLabel.SetText(title)
+		sb.titleLabel.Text = title
+		sb.titleLabel.Refresh()
 		sb.detailLabel.SetText(detail)
+
+		sb.pushSparkSample(st.SpeedIn + st.SpeedOut)
 		sb.updateConnectedMetrics(st)
-		sb.metricsLabel.Show()
+		sb.telemetryBox.Show()
 
 		sb.primaryBtn.SetText("Disconnect")
 		sb.primaryBtn.SetIcon(theme.CancelIcon())
@@ -171,16 +266,17 @@ func (sb *StatusBar) Update(st vpn.Status) {
 			prefix = "Reconnecting"
 		}
 		if st.Server != nil {
-			sb.titleLabel.SetText(fmt.Sprintf("%s to %s (%s)...", prefix, st.Server.Country, st.Server.Hostname))
+			sb.titleLabel.Text = fmt.Sprintf("%s to %s (%s)...", prefix, st.Server.Country, st.Server.Hostname)
 		} else {
-			sb.titleLabel.SetText(prefix + "...")
+			sb.titleLabel.Text = prefix + "..."
 		}
+		sb.titleLabel.Refresh()
 		if st.Detail != "" {
 			sb.detailLabel.SetText(st.Detail)
 		} else {
 			sb.detailLabel.SetText("Negotiating secure tunnel...")
 		}
-		sb.metricsLabel.Hide()
+		sb.telemetryBox.Hide()
 
 		sb.primaryBtn.SetText("Cancel")
 		sb.primaryBtn.SetIcon(theme.CancelIcon())
@@ -191,9 +287,10 @@ func (sb *StatusBar) Update(st vpn.Status) {
 	case vpn.StateDisconnecting:
 		sb.progressBar.Show()
 		sb.progressBar.Start()
-		sb.titleLabel.SetText("Disconnecting...")
+		sb.titleLabel.Text = "Disconnecting..."
+		sb.titleLabel.Refresh()
 		sb.detailLabel.SetText("Closing OpenVPN tunnel and restoring routes...")
-		sb.metricsLabel.Hide()
+		sb.telemetryBox.Hide()
 
 		sb.primaryBtn.SetText("Disconnecting...")
 		sb.primaryBtn.Importance = widget.DangerImportance
@@ -203,13 +300,14 @@ func (sb *StatusBar) Update(st vpn.Status) {
 	case vpn.StateError:
 		sb.progressBar.Stop()
 		sb.progressBar.Hide()
-		sb.titleLabel.SetText("Connection Failed")
+		sb.titleLabel.Text = "Connection Failed"
+		sb.titleLabel.Refresh()
 		if st.LastError != "" {
 			sb.detailLabel.SetText(st.LastError)
 		} else {
 			sb.detailLabel.SetText("Unable to establish VPN connection. Check Logs for details.")
 		}
-		sb.metricsLabel.Hide()
+		sb.telemetryBox.Hide()
 
 		sb.primaryBtn.SetText("Quick Connect")
 		sb.primaryBtn.SetIcon(theme.LoginIcon())
@@ -220,13 +318,14 @@ func (sb *StatusBar) Update(st vpn.Status) {
 	default: // StateDisconnected
 		sb.progressBar.Stop()
 		sb.progressBar.Hide()
-		sb.titleLabel.SetText("Disconnected")
+		sb.titleLabel.Text = "Disconnected"
+		sb.titleLabel.Refresh()
 		if st.Detail != "" {
 			sb.detailLabel.SetText(st.Detail)
 		} else {
 			sb.detailLabel.SetText("Select a server below or click Quick Connect to protect your traffic")
 		}
-		sb.metricsLabel.Hide()
+		sb.telemetryBox.Hide()
 
 		sb.primaryBtn.SetText("Quick Connect")
 		sb.primaryBtn.SetIcon(theme.LoginIcon())
@@ -244,23 +343,82 @@ func (sb *StatusBar) Tick() {
 	sb.updateConnectedMetrics(sb.status)
 }
 
+func (sb *StatusBar) pushSparkSample(bytesPerSec uint64) {
+	copy(sb.sparkHistory, sb.sparkHistory[1:])
+	sb.sparkHistory[len(sb.sparkHistory)-1] = bytesPerSec
+
+	var peak uint64 = 10 * 1024 // 10 KB/s floor for visual smoothness
+	for _, v := range sb.sparkHistory {
+		if v > peak {
+			peak = v
+		}
+	}
+	for i, bar := range sb.sparkBars {
+		ratio := float32(sb.sparkHistory[i]) / float32(peak)
+		if ratio > 1 {
+			ratio = 1
+		}
+		h := 3 + ratio*17
+		bar.SetMinSize(fyne.NewSize(3.5, h))
+		alpha := uint8(95 + ratio*155)
+		bar.FillColor = color.NRGBA{R: 16, G: 185, B: 129, A: alpha}
+		bar.Refresh()
+	}
+	sb.telemetryBox.Refresh()
+}
+
 func (sb *StatusBar) updateConnectedMetrics(st vpn.Status) {
 	dur := "00:00:00"
 	if !st.ConnectedAt.IsZero() {
 		dur = vpn.FormatDuration(time.Since(st.ConnectedAt))
 	}
+	sb.durText.Text = dur
+	sb.durText.Refresh()
 
-	ipPart := ""
 	if st.PublicIP != "" {
-		ipPart = fmt.Sprintf("  |  Public IP: %s", st.PublicIP)
+		sb.ipText.Text = "Public IP: " + st.PublicIP
 	} else if st.LocalIP != "" {
-		ipPart = fmt.Sprintf("  |  Tunnel IP: %s", st.LocalIP)
+		sb.ipText.Text = "Tunnel IP: " + st.LocalIP
+	} else {
+		sb.ipText.Text = "Resolving IP..."
 	}
+	sb.ipText.Refresh()
 
-	trafficPart := fmt.Sprintf("  |  ↓ %s (%s)  ↑ %s (%s)",
-		vpn.FormatBytes(st.BytesIn), vpn.FormatRate(st.SpeedIn),
-		vpn.FormatBytes(st.BytesOut), vpn.FormatRate(st.SpeedOut),
-	)
+	sb.downText.Text = fmt.Sprintf("↓ %s (%s)", vpn.FormatBytes(st.BytesIn), vpn.FormatRate(st.SpeedIn))
+	sb.downText.Refresh()
 
-	sb.metricsLabel.SetText("Time: " + dur + ipPart + trafficPart)
+	sb.upText.Text = fmt.Sprintf("↑ %s (%s)", vpn.FormatBytes(st.BytesOut), vpn.FormatRate(st.SpeedOut))
+	sb.upText.Refresh()
+}
+
+// sparklineLayout arranges vertical sparkline bars bottom-aligned.
+type sparklineLayout struct {
+	maxHeight float32
+	barWidth  float32
+	gap       float32
+}
+
+func (l *sparklineLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	if len(objects) == 0 {
+		return fyne.NewSize(0, l.maxHeight)
+	}
+	w := float32(len(objects))*l.barWidth + float32(len(objects)-1)*l.gap
+	return fyne.NewSize(w, l.maxHeight)
+}
+
+func (l *sparklineLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	x := float32(0)
+	baseY := size.Height
+	for _, obj := range objects {
+		h := obj.MinSize().Height
+		if h > size.Height {
+			h = size.Height
+		}
+		if h < 3 {
+			h = 3
+		}
+		obj.Resize(fyne.NewSize(l.barWidth, h))
+		obj.Move(fyne.NewPos(x, baseY-h))
+		x += l.barWidth + l.gap
+	}
 }
