@@ -16,7 +16,7 @@
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20BSD-slate.svg)](#-quick-start)
 
 [Quick Start](#-quick-start) • [Screenshot](#-screenshot) • [Features](#-features) • [All Platforms & Formats](#-installation--packaging) • [Usage](#-usage) • [Configuration](#-configuration) • [Troubleshooting](#-troubleshooting)
-
+  
 </div>
 
 ---
