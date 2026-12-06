@@ -18,7 +18,7 @@
 [Quick Start](#-quick-start) • [Screenshot](#-screenshot) • [Features](#-features) • [All Platforms & Formats](#-installation--packaging) • [Usage](#-usage) • [Configuration](#-configuration) • [Troubleshooting](#-troubleshooting)
   
 </div>
-
+ 
 ---
 
 ## ✨ Overview
