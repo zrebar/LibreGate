@@ -22,7 +22,7 @@ Whenever a tag matching `v*` is pushed (e.g. `git tag v0.7.0 && git push origin 
 # Linux: .deb, .rpm, .pkg.tar.zst, .apk (requires nfpm) and .AppImage
 make package-linux
 
-# Linux: single-file .flatpak bundle (requires flatpak + org.freedesktop.Platform//24.08)
+# Linux: single-file .flatpak bundle (requires flatpak + org.freedesktop.Platform//26.08)
 make package-flatpak
 
 # Linux: .snap package (requires snapcraft)

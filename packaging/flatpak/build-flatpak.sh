@@ -14,7 +14,7 @@ OUT_DIR="${4:-dist}"
 APP_ID="io.github.zrebar.libregate"
 RUNTIME="org.freedesktop.Platform"
 SDK="org.freedesktop.Sdk"
-RUNTIME_VER="24.08"
+RUNTIME_VER="26.08"
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT

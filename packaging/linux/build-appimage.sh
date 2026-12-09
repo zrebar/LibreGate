@@ -56,7 +56,7 @@ if [[ -z "$APPIMAGETOOL" ]]; then
   fi
 fi
 
-OUT_FILE="${OUT_DIR}/LibreGate-${VERSION}-linux-${ARCH}.AppImage"
+OUT_FILE="${OUT_DIR}/LibreGate-${VERSION}-${ARCH}.AppImage"
 export ARCH
 export VERSION
 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$OUT_FILE"
