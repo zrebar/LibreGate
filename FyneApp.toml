@@ -4,7 +4,7 @@ Website = "https://github.com/zrebar/LibreGate"
 Icon = "assets/icon.png"
 Name = "LibreGate"
 ID = "io.github.zrebar.libregate"
-Version = "0.6.0"
+Version = "1.0.2"
 Build = 1
 
 [LinuxAndBSD]

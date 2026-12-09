@@ -1,6 +1,8 @@
 # Contributing to LibreGate
 
-Thank you for your interest in contributing to **LibreGate**!
+Thank you for your interest in contributing to **LibreGate**! 
+
+I try my best to test thoroughly on Linux, but I can't catch everything and I have limited macOS access. If you find a bug, please open an issue or submit a pull request. If you want to contribute code, please read the following guidelines.
 
 ## Development Setup
 
