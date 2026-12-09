@@ -9,7 +9,9 @@ Thousands of free volunteer VPN relays, one click away, just one single portable
 
 [![CI](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml/badge.svg)](https://github.com/zrebar/LibreGate/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/zrebar/LibreGate?color=3B82F6)](https://github.com/zrebar/LibreGate/releases/latest)
+[![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: LGPL v3](https://img.shields.io/badge/license-LGPL--3.0-10B981.svg)](./LICENSE)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20BSD-slate.svg)](#-Install)
 
 **Linux · macOS · Windows · BSD**
 
