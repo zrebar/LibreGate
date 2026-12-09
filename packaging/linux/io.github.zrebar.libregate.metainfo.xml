@@ -31,7 +31,7 @@
 
   <screenshots>
     <screenshot type="default">
-      <caption>LibreGate desktop interface showing live VPN Gate servers and connection status</caption>
+      <caption>LibreGate VPN client main window</caption>
       <image>https://raw.githubusercontent.com/zrebar/LibreGate/master/assets/LibreGate-VPN-Linux.png</image>
     </screenshot>
   </screenshots>
