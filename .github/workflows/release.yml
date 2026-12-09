@@ -47,10 +47,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Build on the oldest still-supported Ubuntu LTS (glibc 2.35) so AppImage
+          # and Linux packages run on older distributions and pass AppImageHub checks.
+          - os: ubuntu-22.04
             goarch: amd64
             appimage_arch: x86_64
-          - os: ubuntu-24.04-arm
+          - os: ubuntu-22.04-arm
             goarch: arm64
             appimage_arch: aarch64
 
