@@ -139,6 +139,7 @@ func probeUDP(ctx context.Context, addr string) (time.Duration, error) {
 				continue
 			}
 			// Typically "connection refused" from an ICMP port-unreachable.
+			// Go disables that error on Windows, so a closed port times out there.
 			return 0, err
 		}
 		received := time.Now()

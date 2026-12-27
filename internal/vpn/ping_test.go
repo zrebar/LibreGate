@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"runtime"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -184,8 +185,10 @@ func TestProbeUDPRelay(t *testing.T) {
 		if ms := ProbeServerLatency(context.Background(), srv, 2*time.Second); ms != PingNoReply {
 			t.Fatalf("got %d, want PingNoReply", ms)
 		}
-		// The ICMP "port unreachable" ends the probe without waiting it out.
-		if took := time.Since(start); took > time.Second {
+		// The ICMP "port unreachable" ends the probe without waiting it out,
+		// except on Windows, where Go turns that error off for UDP sockets
+		// (SIO_UDP_CONNRESET) and the probe runs until its timeout.
+		if took := time.Since(start); runtime.GOOS != "windows" && took > time.Second {
 			t.Fatalf("closed port took %v", took)
 		}
 	})
