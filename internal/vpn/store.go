@@ -3,17 +3,20 @@ package vpn
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/zrebar/LibreGate/pkg/vpngate"
 )
@@ -108,24 +111,128 @@ func (s *Store) Fetch(ctx context.Context) (ServerCache, error) {
 	return cache, nil
 }
 
-// SaveCache persists the server cache atomically.
+// The cache is written gzip-compressed next to the old uncompressed file
+// (servers.json.gz beside servers.json). Every relay's profile is nearly the
+// same text, so stored as text rather than base64 the cache compresses from
+// about 1.3 MB to about 25 KB.
+const (
+	cacheFormatVersion = 2
+	// maxCacheSize caps how much a cache file may decompress to.
+	maxCacheSize = 64 << 20
+)
+
+type cacheFile struct {
+	Version   int           `json:"version"`
+	FetchedAt time.Time     `json:"fetched_at"`
+	Servers   []cachedRelay `json:"servers"`
+}
+
+// cachedRelay stores a server's profile as plain text. Its OpenVPNBase64
+// field shadows the embedded one, so base64 is written only for a profile
+// that wouldn't survive the round trip through text.
+type cachedRelay struct {
+	Server
+	OpenVPNBase64 string `json:"openvpn_base64,omitempty"`
+	OpenVPN       string `json:"openvpn,omitempty"`
+}
+
+func (s *Store) compressedCachePath() string { return s.cachePath + ".gz" }
+
+// SaveCache persists the server cache atomically, compressed, and removes a
+// cache left in the old uncompressed format.
 func (s *Store) SaveCache(cache ServerCache) error {
 	if err := os.MkdirAll(filepath.Dir(s.cachePath), 0o700); err != nil {
 		return err
 	}
-	data, err := json.Marshal(cache)
+	file := cacheFile{Version: cacheFormatVersion, FetchedAt: cache.FetchedAt, Servers: make([]cachedRelay, len(cache.Servers))}
+	for i, srv := range cache.Servers {
+		file.Servers[i] = toCachedRelay(srv)
+	}
+
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if err != nil {
 		return err
 	}
-	tmp := s.cachePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := json.NewEncoder(zw).Encode(file); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.cachePath)
+	if err := zw.Close(); err != nil {
+		return err
+	}
+
+	path := s.compressedCachePath()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if err := os.Remove(s.cachePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
-// LoadCache loads previously cached servers, returning an empty cache if none exists.
+func toCachedRelay(srv Server) cachedRelay {
+	c := cachedRelay{Server: srv}
+	c.Server.OpenVPNBase64 = ""
+	if srv.OpenVPNBase64 == "" {
+		return c
+	}
+	text, err := base64.StdEncoding.DecodeString(srv.OpenVPNBase64)
+	if err == nil && utf8.Valid(text) && base64.StdEncoding.EncodeToString(text) == srv.OpenVPNBase64 {
+		c.OpenVPN = string(text)
+	} else {
+		c.OpenVPNBase64 = srv.OpenVPNBase64
+	}
+	return c
+}
+
+// LoadCache loads previously cached servers, returning an empty cache if none
+// exists. It also reads a cache in the old uncompressed format.
 func (s *Store) LoadCache() (ServerCache, error) {
+	f, err := os.Open(s.compressedCachePath())
+	if errors.Is(err, os.ErrNotExist) {
+		return s.loadLegacyCache()
+	}
+	if err != nil {
+		return ServerCache{}, err
+	}
+	defer f.Close()
+
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return ServerCache{}, fmt.Errorf("server cache is corrupt: %w", err)
+	}
+	data, err := io.ReadAll(io.LimitReader(zr, maxCacheSize+1))
+	if err != nil {
+		return ServerCache{}, fmt.Errorf("server cache is corrupt: %w", err)
+	}
+	if len(data) > maxCacheSize {
+		return ServerCache{}, errors.New("server cache is too large")
+	}
+
+	var file cacheFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return ServerCache{}, fmt.Errorf("server cache is corrupt: %w", err)
+	}
+	cache := ServerCache{FetchedAt: file.FetchedAt, Servers: make([]Server, len(file.Servers))}
+	for i, c := range file.Servers {
+		srv := c.Server
+		switch {
+		case c.OpenVPNBase64 != "":
+			srv.OpenVPNBase64 = c.OpenVPNBase64
+		case c.OpenVPN != "":
+			srv.OpenVPNBase64 = base64.StdEncoding.EncodeToString([]byte(c.OpenVPN))
+		}
+		cache.Servers[i] = srv
+	}
+	return cache, nil
+}
+
+func (s *Store) loadLegacyCache() (ServerCache, error) {
 	data, err := os.ReadFile(s.cachePath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -133,7 +240,6 @@ func (s *Store) LoadCache() (ServerCache, error) {
 		}
 		return ServerCache{}, err
 	}
-
 	var cache ServerCache
 	if err := json.Unmarshal(data, &cache); err != nil {
 		return ServerCache{}, err
@@ -163,10 +269,16 @@ func ExportConfig(server Server, destPath string) error {
 	return os.WriteFile(destPath, data, 0o600)
 }
 
-// ImportConfigBytes parses raw .ovpn profile bytes into a custom Server entry.
-func ImportConfigBytes(name string, raw []byte) (Server, error) {
+// ImportConfigBytes parses raw .ovpn profile bytes into a custom Server entry. It refuses
+// profiles the sanitizer cannot parse and returns the directives that will be dropped
+// when connecting, so the caller can tell the user.
+func ImportConfigBytes(name string, raw []byte) (Server, []string, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return Server{}, errors.New("OpenVPN profile is empty")
+		return Server{}, nil, errors.New("OpenVPN profile is empty")
+	}
+	_, dropped, err := SanitizeOpenVPNConfig(raw)
+	if err != nil {
+		return Server{}, nil, err
 	}
 	b64 := base64.StdEncoding.EncodeToString(raw)
 	host, proto, port := extractOpenVPNFullMeta(raw)
@@ -191,7 +303,7 @@ func ImportConfigBytes(name string, raw []byte) (Server, error) {
 		LogType:       "Custom",
 		Custom:        true,
 		OpenVPNBase64: b64,
-	}, nil
+	}, dropped, nil
 }
 
 // LoadCustomServers reads user-imported .ovpn profiles from disk.

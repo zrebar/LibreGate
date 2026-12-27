@@ -65,7 +65,7 @@ func (t *libreTheme) Color(name fyne.ThemeColorName, variant fyne.ThemeVariant) 
 		case theme.ColorNameForeground:
 			return color.NRGBA{R: 15, G: 23, B: 42, A: 255} // #0F172A
 		case theme.ColorNamePlaceHolder:
-			return color.NRGBA{R: 100, G: 116, B: 139, A: 255} // #64748B
+			return color.NRGBA{R: 71, G: 85, B: 105, A: 255} // #475569, 5.6:1 or better on every light surface
 		case theme.ColorNameForegroundOnPrimary, theme.ColorNameForegroundOnError, theme.ColorNameForegroundOnSuccess:
 			return color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		}
@@ -169,28 +169,82 @@ func primaryTextColor() color.Color {
 	return theme.Color(theme.ColorNameForeground)
 }
 
+// textPalette holds the colors used for small colored text. Each one reads
+// at 4.5:1 or better on the theme's page, card, hover and selected-row
+// backgrounds; the light theme needs darker shades of the same hues.
+type textPalette struct {
+	good, medium, bad, info color.NRGBA
+}
+
+var (
+	darkText = textPalette{
+		good:   color.NRGBA{R: 16, G: 185, B: 129, A: 255},  // emerald-500
+		medium: color.NRGBA{R: 245, G: 158, B: 11, A: 255},  // amber-500
+		bad:    color.NRGBA{R: 248, G: 113, B: 113, A: 255}, // red-400
+		info:   color.NRGBA{R: 56, G: 189, B: 248, A: 255},  // sky-400
+	}
+	lightText = textPalette{
+		good:   color.NRGBA{R: 6, G: 95, B: 70, A: 255},   // emerald-800
+		medium: color.NRGBA{R: 146, G: 64, B: 14, A: 255}, // amber-800
+		bad:    color.NRGBA{R: 185, G: 28, B: 28, A: 255}, // red-700
+		info:   color.NRGBA{R: 7, G: 89, B: 133, A: 255},  // sky-800
+	}
+)
+
+// textColors returns the palette for the theme currently shown.
+func textColors() textPalette {
+	if isLightTheme() {
+		return lightText
+	}
+	return darkText
+}
+
+// isLightTheme reports whether the current theme has a light background.
+func isLightTheme() bool {
+	r, g, b, _ := theme.Color(theme.ColorNameBackground).RGBA()
+	return 0.2126*float64(r)+0.7152*float64(g)+0.0722*float64(b) > 0.5*0xffff
+}
+
 func pingQualityColor(ms int) color.Color {
+	p := textColors()
 	switch {
 	case ms <= 0:
 		return mutedTextColor()
 	case ms <= 60:
-		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // Emerald
+		return p.good
 	case ms <= 150:
-		return color.NRGBA{R: 245, G: 158, B: 11, A: 255} // Amber
+		return p.medium
 	default:
-		return color.NRGBA{R: 239, G: 68, B: 68, A: 255} // Red
+		return p.bad
 	}
 }
 
+func pingNoReplyColor() color.Color {
+	return textColors().bad
+}
+
 func speedQualityColor(bps int64) color.Color {
+	p := textColors()
 	switch {
 	case bps >= 150_000_000:
-		return color.NRGBA{R: 16, G: 185, B: 129, A: 255} // Emerald
+		return p.good
 	case bps >= 40_000_000:
-		return color.NRGBA{R: 56, G: 189, B: 248, A: 255} // Sky
+		return p.info
 	default:
 		return primaryTextColor()
 	}
+}
+
+// logLevelColor colors the level column of the log viewer.
+func logLevelColor(level string) color.Color {
+	p := textColors()
+	switch level {
+	case "ERROR":
+		return p.bad
+	case "WARN":
+		return p.medium
+	}
+	return p.good
 }
 
 func protocolBadgeColor(proto string) color.NRGBA {

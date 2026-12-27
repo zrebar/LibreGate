@@ -59,6 +59,17 @@ func isAuthCancelled(err error, stderr string) bool {
 	return strings.Contains(lower, "cancel") || strings.Contains(lower, "denied")
 }
 
-func platformDNSArgs(_ bool) []string {
-	return []string{"--script-security", "0"}
+// ipv6Available reports whether IPv6 may be in use; assume it is.
+func ipv6Available() bool { return true }
+
+// platformSecurityArgs returns the OpenVPN --script-security level and DNS arguments, plus a
+// warning when DNS leak protection was requested but cannot work.
+//
+// BSD needs level 1: OpenVPN runs ifconfig and route to configure the tunnel.
+func platformSecurityArgs(dnsProtection bool, v openVPNVersion) ([]string, string) {
+	args := []string{"--script-security", "1"}
+	if dnsProtection && !v.dnsUpdown {
+		return args, "DNS is not protected: DNS leak protection needs OpenVPN 2.7 or newer"
+	}
+	return args, ""
 }

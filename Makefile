@@ -7,7 +7,7 @@ BUILD_DIR := dist
 GOARCH    := $(shell go env GOARCH)
 UNAME_M   := $(shell uname -m)
 
-.PHONY: all build run test vet fmt check clean install-linux uninstall-linux install-polkit uninstall-polkit package-linux package-flatpak package-macos help
+.PHONY: all build run test vet fmt check clean install-linux uninstall-linux uninstall-polkit package-linux package-flatpak package-macos check-version help
 
 all: build
 
@@ -57,11 +57,10 @@ uninstall-linux: ## Remove user-local Linux installation
 	rm -f $(HOME)/.local/share/icons/hicolor/scalable/apps/$(APP_ID).svg
 	@echo "Uninstalled LibreGate from $(HOME)/.local"
 
-install-polkit: ## Install optional Linux Polkit rule for passwordless OpenVPN relay switching (requires sudo)
-	sudo install -Dm644 packaging/linux/90-libregate-openvpn.rules /etc/polkit-1/rules.d/90-libregate-openvpn.rules
-	@echo "Installed Polkit rule to /etc/polkit-1/rules.d/90-libregate-openvpn.rules"
+check-version: ## Check that packaging files match the latest release tag (or CHECK_VERSION=x.y.z)
+	@sh packaging/check-version.sh
 
-uninstall-polkit: ## Remove optional Linux Polkit rule (requires sudo)
+uninstall-polkit: ## Remove the Polkit rule installed by LibreGate 1.0.6 and older; it granted passwordless root (requires sudo)
 	sudo rm -f /etc/polkit-1/rules.d/90-libregate-openvpn.rules
 	@echo "Removed Polkit rule"
 

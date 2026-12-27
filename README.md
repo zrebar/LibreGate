@@ -24,21 +24,21 @@ Thousands of free volunteer VPN relays, one click away, just one single portable
 ---
 
 ## ✨ Why LibreGate?
-I needed a reliable, portable, safe, no dependncy, no JS and no Python, GUI client for VPN Gate, so I made one. LibreGate is written in Go and uses OpenVPN under the hood. It works on Linux, macOS, Windows and BSD.
+I needed a reliable, portable and safe GUI client for VPN Gate, with nothing to install besides OpenVPN and no JavaScript or Python, so I made one. LibreGate is written in Go and uses OpenVPN under the hood. It works on Linux, macOS, Windows and BSD.
 - **One-click connect.** Quick Connect picks the best relay and falls back to the next one if it fails.
 - **See what's happening.** Live status, session timer, up/down throughput, verified public IP and OpenVPN logs.
-- **Real latency.** Ping relays from *your* machine, then filter by country, protocol or favorites.
-- **Safe by default.** Untrusted `.ovpn` profiles are sanitized, the server list is fetched over HTTPS only, and DNS leak protection is on.
+- **Real latency.** **Test Ping** opens a real OpenVPN handshake with each relay from *your* machine, over TCP or UDP, so dead relays show "no reply". VPN Gate's own ping figures, which aren't measured from your machine, are shown in gray. Filter by country, protocol or favorites.
+- **Safe by default.** Relay profiles are checked against an allowlist before OpenVPN runs them, and the server list is fetched over HTTPS only. IPv6 is blocked while connected so it can't bypass the tunnel (VPN Gate relays are IPv4-only). DNS leak protection is on; it uses OpenVPN 2.7's built-in DNS support, or on Linux with older OpenVPN the system's `update-systemd-resolved` or `update-resolv-conf` script, and LibreGate warns you when DNS isn't protected.
 - **Works under censorship.** Custom API mirrors, HTTP/SOCKS5 proxy, and `.ovpn` import.
-- **Small and native.** A single portable Go binary with no Electron or Python. Includes a tray icon and a full CLI.
+- **Small and native.** A single portable Go binary with no Electron or Python. Includes a tray icon and a command-line mode.
 
 --- 
 
 ## ⚡ Install
 
-You don't need to install anything to run LibreGate, but you do need OpenVPN installed on your system. If you don't have it, see the table below for instructions. All you need to do is download the the latest build for your OS, open it, and click **Quick Connect**. LibreGate will fetch the relay list and connect you to the best one. (if you want to install it system-wide, see the table below for package commands). 
+You don't need to install anything to run LibreGate, but you do need OpenVPN installed on your system. If you don't have it, see the table below for instructions. All you need to do is download the latest build for your OS, open it, and click **Quick Connect**. LibreGate will fetch the relay list and connect you to the best one. (if you want to install it system-wide, see the table below for package commands). 
 
-**TLDR Linux:** Just download the latest tarball (e.g., libregate-v1.0.2-linux-amd64.tar.gz) or AppImage, extract it if needed, make it executable, and run it, that's all, you don't need to read the rest of this README if you don't want to.
+**TLDR Linux:** Just download the latest tarball (e.g., `libregate-vX.Y.Z-linux-amd64.tar.gz`) or AppImage, extract it if needed, make it executable, and run it, that's all, you don't need to read the rest of this README if you don't want to.
 
 1. Download a build for your OS from **[Releases](https://github.com/zrebar/LibreGate/releases/latest)**.
 2. Open LibreGate, click **Quick Connect**, and approve the admin prompt. That's all.
@@ -60,10 +60,10 @@ You don't need to install anything to run LibreGate, but you do need OpenVPN ins
 
 > [!TIP]
 > **macOS:** if the app is blocked as coming from an "unidentified developer", run `xattr -cr /Applications/LibreGate.app`.<br/>
-> **Linux:** run `make install-polkit` to switch relays without typing your password each time.
+> **Linux:** if you ran `make install-polkit` with LibreGate 1.0.6 or older, run `make uninstall-polkit`. That rule let any program on your account get root without a password.
 ---
 ## 🖥️ Command line
-You can use LibreGate from the terminal as well. The CLI is fully featured and has the same functionality as the GUI, including relay selection, ping, favorites, and failover. It also works in headless mode on servers.
+You can use LibreGate from the terminal as well: list and filter relays, measure latency, connect with failover, check your IP, and run diagnostics. Favorites and imported profiles are managed in the app.
 Run LibreGate with no arguments to open the app, or pass a command to use it from the terminal:
 
 ```sh
@@ -76,6 +76,9 @@ libregate doctor                        # check OpenVPN, config and cache
 ```
 
 Run `libregate help <command>` to see all flags. `list --json` is useful for scripts, and `connect --verbose` streams the OpenVPN logs.
+
+> [!NOTE]
+> The same binary contains the desktop app, so on Linux and BSD it needs the OpenGL/X11 libraries even for terminal commands; a minimal server without them can't run it. On Windows, `libregate.exe` is built as a desktop program and prints nothing in a terminal, so use the command line on Linux, macOS or BSD.
 
 ---
 
@@ -91,21 +94,17 @@ Everything can be changed in **Settings** (the gear icon). Settings are stored a
 <summary><b>Troubleshooting</b></summary>
 
 - **OpenVPN not found.** Install it (see the table above), then click **Test OpenVPN** in Settings or run `libregate doctor`.
-- **No password prompt (i3, Sway, Hyprland).** Start a polkit agent such as `polkit-gnome` or `hyprpolkitagent`. Otherwise LibreGate falls back to `sudo` in a terminal.
+- **No password prompt (i3, Sway, Hyprland).** Start a polkit agent such as `polkit-gnome` or `hyprpolkitagent`; without one, `pkexec` can't ask for your password and connecting fails. LibreGate only falls back to `sudo` in a terminal window when `pkexec` isn't installed at all.
 - **Flatpak can't find OpenVPN.** Install `openvpn` and `pkexec` on the host system.
 - **Fails on OpenVPN 2.6+.** Keep **legacy cipher compatibility** enabled in Settings, because many relays still use `AES-128-CBC`.
-- **`AUTH_FAILED` or timeout.** Relays are volunteer-run and can go offline or fill up. Click **Refresh** and try another one.
+- **`AUTH_FAILED` or timeout.** Relays are volunteer-run and can go offline or fill up. Click **Refresh** and try another one; **Test Ping** shows which relays are answering.
+- **"DNS is not protected" warning.** Install OpenVPN 2.7 or newer (on Linux, `update-systemd-resolved` also works with older OpenVPN). Until then your DNS queries may go outside the tunnel.
+- **Imported profile has ignored lines.** For safety, LibreGate only passes known client options to OpenVPN, and certificates and keys must be inside the `.ovpn` file (between `<ca>`, `<cert>`, `<key>` tags), not in separate files. The import dialog lists anything it ignores.
 
 </details>
 
 <details>
 <summary><b>Build from source</b></summary>
-
-You need Go 1.24+, OpenVPN, and OpenGL/X11 headers. For example, on Debian: `sudo apt install libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev`.
-
-
-
-
 
 **Prerequisites:** Go **1.24+**, OpenVPN, and platform graphics headers:
 - **Debian / Ubuntu:** `sudo apt install -y openvpn libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev`
@@ -133,11 +132,6 @@ make package-linux    # AppImage + .deb/.rpm/.pkg.tar.zst/.apk (if nfpm installe
 make package-flatpak  # Single-file .flatpak bundle
 make package-macos    # Universal .dmg, .pkg, and .app.zip (on macOS)
 ```
-
-
-
-
-
 
 For packaging (AppImage, deb/rpm, Flatpak, dmg, store publishing), see [`packaging/README.md`](./packaging/README.md).
 

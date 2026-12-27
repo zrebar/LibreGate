@@ -86,14 +86,7 @@ func (a *App) showLogsDialog() {
 
 				lvl := leftBox.Objects[1].(*canvas.Text)
 				lvl.Text = fmt.Sprintf("%-5s", e.Level)
-				switch e.Level {
-				case "ERROR":
-					lvl.Color = stateAccentColor(vpn.StateError)
-				case "WARN":
-					lvl.Color = stateAccentColor(vpn.StateConnecting)
-				default:
-					lvl.Color = stateAccentColor(vpn.StateConnected)
-				}
+				lvl.Color = logLevelColor(e.Level)
 				lvl.Refresh()
 			}
 			if msgLbl != nil {
@@ -231,12 +224,17 @@ func (a *App) showSettingsDialog() {
 		checkResult.SetText("Checking OpenVPN...")
 		go func() {
 			bin, ver, err := vpn.CheckOpenVPN(path)
+			dnsOK, dnsMsg := vpn.DNSProtectionStatus(path)
 			fyne.Do(func() {
 				if err != nil {
 					checkResult.SetText("⚠ " + err.Error())
-				} else {
-					checkResult.SetText(fmt.Sprintf("✓ Detected: %s\n%s", bin, ver))
+					return
 				}
+				dnsLine := "✓ " + dnsMsg
+				if !dnsOK {
+					dnsLine = "⚠ " + dnsMsg
+				}
+				checkResult.SetText(fmt.Sprintf("✓ Detected: %s\n%s\n%s", bin, ver, dnsLine))
 			})
 		}()
 	}
@@ -249,8 +247,11 @@ func (a *App) showSettingsDialog() {
 	legacyCipherCheck := widget.NewCheck("Enable legacy cipher compatibility (recommended for VPN Gate + OpenVPN 2.5+)", nil)
 	legacyCipherCheck.SetChecked(snap.LegacyCiphers)
 
-	dnsLeakCheck := widget.NewCheck("Enable DNS leak protection (system DNS scripts on Linux, --block-outside-dns on Windows)", nil)
+	dnsLeakCheck := widget.NewCheck("Prevent DNS leaks by using the VPN's DNS servers (works best with OpenVPN 2.7+)", nil)
 	dnsLeakCheck.SetChecked(snap.DNSLeakProtection)
+
+	blockIPv6Check := widget.NewCheck("Block IPv6 while connected (prevents IPv6 leaks; most relays are IPv4-only)", nil)
+	blockIPv6Check.SetChecked(snap.BlockIPv6)
 
 	autoFailoverCheck := widget.NewCheck("Smart Quick Connect failover (automatically try next best server on timeout/error)", nil)
 	autoFailoverCheck.SetChecked(snap.AutoFailover)
@@ -266,7 +267,7 @@ func (a *App) showSettingsDialog() {
 	connForm := widget.NewForm(
 		widget.NewFormItem("OpenVPN Binary", container.NewBorder(nil, nil, nil, testBtn, binEntry)),
 		widget.NewFormItem("Status", checkResult),
-		widget.NewFormItem("Security", container.NewVBox(dnsLeakCheck, legacyCipherCheck)),
+		widget.NewFormItem("Security", container.NewVBox(dnsLeakCheck, blockIPv6Check, legacyCipherCheck)),
 		widget.NewFormItem("Quick Connect", autoFailoverCheck),
 		widget.NewFormItem("Connect Timeout (s)", timeoutEntry),
 		widget.NewFormItem("Extra OpenVPN Args", extraArgsEntry),
@@ -328,6 +329,7 @@ func (a *App) showSettingsDialog() {
 			c.PreferredCountry = strings.TrimSpace(prefCountryEntry.Text)
 			c.LegacyCiphers = legacyCipherCheck.Checked
 			c.DNSLeakProtection = dnsLeakCheck.Checked
+			c.BlockIPv6 = blockIPv6Check.Checked
 			c.AutoFailover = autoFailoverCheck.Checked
 			c.ConnectTimeoutSec = timeoutSec
 			c.ExtraArgs = extra
@@ -372,7 +374,13 @@ func (a *App) showIPCheckDialog() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 
-		info := vpn.FetchIPInfo(ctx)
+		var info vpn.IPInfo
+		var ipv6 string
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); info = vpn.FetchIPInfo(ctx) }()
+		go func() { defer wg.Done(); ipv6 = vpn.FetchPublicIPv6(ctx) }()
+		wg.Wait()
 		st := a.connector.Status()
 
 		fyne.Do(func() {
@@ -398,20 +406,46 @@ func (a *App) showIPCheckDialog() {
 				fmt.Fprintf(&b, "ISP / Org:  %s\n", info.Org)
 			}
 
-			if st.State == vpn.StateConnected && st.Server != nil {
-				if st.LocalIP != "" {
-					fmt.Fprintf(&b, "Tunnel IP:  %s\n", st.LocalIP)
-				}
-				fmt.Fprintf(&b, "VPN Relay:  %s (%s)\n", st.Server.Hostname, st.Server.Country)
-				if info.IP == st.Server.IP || strings.EqualFold(info.Country, st.Server.Country) {
-					statusLbl.SetText("✓ Traffic is routed through the VPN tunnel")
+			if st.State != vpn.StateConnected || st.Server == nil {
+				a.directIP = info.IP
+				if ipv6 != "" {
+					fmt.Fprintf(&b, "IPv6:       %s\n", ipv6)
 				} else {
-					statusLbl.SetText("Connected — verify relay IP & country below")
+					b.WriteString("IPv6:       none\n")
 				}
-			} else {
 				statusLbl.SetText("Disconnected (Direct ISP Connection)")
+				detailsLbl.SetText(strings.TrimSpace(b.String()))
+				return
 			}
 
+			if st.LocalIP != "" {
+				fmt.Fprintf(&b, "Tunnel IP:  %s\n", st.LocalIP)
+			}
+			fmt.Fprintf(&b, "VPN Relay:  %s (%s, %s)\n", st.Server.Hostname, st.Server.IP, st.Server.Country)
+
+			leak := false
+			switch vpn.CheckTunnel(info.IP, st.Server.IP, a.directIP) {
+			case vpn.TunnelVerified:
+				statusLbl.SetText("✓ Traffic is routed through the VPN relay")
+			case vpn.TunnelLeaking:
+				leak = true
+				statusLbl.SetText("✗ Traffic is NOT going through the VPN")
+				b.WriteString("\nYour public IP is the same as before connecting.\n")
+			default:
+				statusLbl.SetText("⚠ Connected, but the exit IP is not the relay's")
+				b.WriteString("\nSome relays use a different exit address. Run IP Check while disconnected once, so LibreGate can tell your normal IP apart.\n")
+			}
+			if ipv6 != "" {
+				fmt.Fprintf(&b, "\n✗ IPv6 leak: %s is reachable outside the tunnel.\n", ipv6)
+				if !a.cfg.Snapshot().BlockIPv6 {
+					b.WriteString("Turn on \"Block IPv6 while connected\" in Settings and reconnect.\n")
+				}
+				if !leak {
+					statusLbl.SetText("✗ IPv6 traffic is leaking outside the VPN")
+				}
+			} else {
+				b.WriteString("IPv6:       blocked (no IPv6 outside the tunnel)\n")
+			}
 			detailsLbl.SetText(strings.TrimSpace(b.String()))
 		})
 	}()
@@ -435,7 +469,7 @@ func (a *App) showImportDialog() {
 			return
 		}
 
-		srv, err := vpn.ImportConfigBytes(reader.URI().Name(), data)
+		srv, dropped, err := vpn.ImportConfigBytes(reader.URI().Name(), data)
 		if err != nil {
 			dialog.ShowError(err, a.window)
 			return
@@ -445,7 +479,11 @@ func (a *App) showImportDialog() {
 			return
 		}
 		a.reloadServerList()
-		dialog.ShowInformation("Profile Imported", fmt.Sprintf("Imported %s (%s). You can now connect to it from the server list.", srv.Hostname, srv.ProtocolDisplay()), a.window)
+		msg := fmt.Sprintf("Imported %s (%s). You can now connect to it from the server list.", srv.Hostname, srv.ProtocolDisplay())
+		if len(dropped) > 0 {
+			msg += fmt.Sprintf("\n\nFor safety, these lines will be ignored when connecting: %s.\nCertificates and keys must be inside the profile, not in separate files.", strings.Join(dropped, ", "))
+		}
+		dialog.ShowInformation("Profile Imported", msg, a.window)
 	}, a.window)
 
 	openDialog.SetFilter(storage.NewExtensionFileFilter([]string{".ovpn", ".conf"}))

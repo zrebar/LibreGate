@@ -1,6 +1,43 @@
 package gui
 
-import "fyne.io/fyne/v2"
+import (
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/theme"
+)
+
+// allProtocols is the protocol filter's "no filter" choice.
+const allProtocols = "All protocols"
+
+// minWidthLayout stretches its objects to fill the container and keeps the
+// container at least width wide.
+type minWidthLayout struct{ width float32 }
+
+func (l minWidthLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
+	s := fyne.NewSize(l.width, 0)
+	for _, o := range objects {
+		s = s.Max(o.MinSize())
+	}
+	return s
+}
+
+func (l minWidthLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objects {
+		o.Resize(size)
+		o.Move(fyne.NewPos(0, 0))
+	}
+}
+
+// widestLabel returns the label that is widest in the current text style.
+func widestLabel(labels []string) string {
+	var best string
+	var bestW float32
+	for _, l := range labels {
+		if w := fyne.MeasureText(l, theme.TextSize(), fyne.TextStyle{}).Width; w > bestW {
+			best, bestW = l, w
+		}
+	}
+	return best
+}
 
 // colSpec defines a column in the server table: either fixed pixel width or proportional flex weight.
 type colSpec struct {
@@ -23,10 +60,13 @@ var serverColumns = []colSpec{
 type columnLayout struct {
 	cols []colSpec
 	gap  float32
+	// trail is empty space kept at the right so the list's scrollbar never
+	// covers the last column; the header keeps the same space to stay aligned.
+	trail float32
 }
 
 func newServerRowLayout() fyne.Layout {
-	return &columnLayout{cols: serverColumns, gap: 8}
+	return &columnLayout{cols: serverColumns, gap: 8, trail: theme.Size(theme.SizeNameScrollBar)}
 }
 
 func (l *columnLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
@@ -48,6 +88,7 @@ func (l *columnLayout) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	if len(objects) > 1 {
 		minW += l.gap * float32(len(objects)-1)
 	}
+	minW += l.trail
 	return fyne.NewSize(minW, max(minH, 42))
 }
 
@@ -68,7 +109,7 @@ func (l *columnLayout) Layout(objects []fyne.CanvasObject, size fyne.Size) {
 	}
 
 	gaps := l.gap * float32(n-1)
-	flexSpace := max(size.Width-fixedTotal-gaps, 0)
+	flexSpace := max(size.Width-fixedTotal-gaps-l.trail, 0)
 
 	x := float32(0)
 	for i := 0; i < n; i++ {

@@ -28,13 +28,23 @@ type Server struct {
 	OpenVPNBase64 string `json:"openvpn_base64"`
 }
 
-// EffectivePingMs returns the measured local client latency when available,
-// otherwise falling back to the VPN Gate reported ping.
+// EffectivePingMs returns the latency measured from this machine when
+// available, otherwise the ping VPN Gate reports. It returns 0 (unknown) for a
+// server that didn't answer a probe.
 func (s Server) EffectivePingMs() int {
-	if s.LocalPingMs > 0 {
+	switch {
+	case s.LocalPingMs > 0:
 		return s.LocalPingMs
+	case s.LocalPingMs == PingNoReply:
+		return 0
 	}
 	return s.PingMs
+}
+
+// PingMeasured reports whether LocalPingMs holds a probe result, either a
+// latency or PingNoReply, rather than nothing.
+func (s Server) PingMeasured() bool {
+	return s.LocalPingMs > 0 || s.LocalPingMs == PingNoReply
 }
 
 // Key returns a stable identifier for a server (used for favorites & active tracking).
@@ -94,12 +104,16 @@ func (s ConnectionState) IsActive() bool {
 
 // Status holds a snapshot of the VPN connection state and live telemetry.
 type Status struct {
-	State       ConnectionState
-	Server      *Server
-	LocalIP     string
-	PublicIP    string
-	Detail      string
-	LastError   string
+	State     ConnectionState
+	Server    *Server
+	LocalIP   string
+	PublicIP  string
+	Detail    string
+	LastError string
+	// Warning describes a protection that was requested but is not active (e.g. DNS).
+	Warning string
+	// Dropped is set when an established tunnel ended without the user disconnecting.
+	Dropped     bool
 	ConnectedAt time.Time
 	BytesIn     uint64
 	BytesOut    uint64

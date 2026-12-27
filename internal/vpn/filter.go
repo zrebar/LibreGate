@@ -74,12 +74,12 @@ func FilterAndSort(servers []Server, opts FilterOptions) []Server {
 	sort.SliceStable(result, func(i, j int) bool {
 		a, b := result[i], result[j]
 
-		// Special case: unknown ping (<= 0) always sorts to the bottom when sorting by ping.
+		// Sorting by ping never mixes the two kinds of figure, whichever the
+		// direction: latencies measured from this machine come first, then
+		// VPN Gate's own figures, then servers with no figure or no reply.
 		if sortField == SortByPing {
-			aValid := a.EffectivePingMs() > 0
-			bValid := b.EffectivePingMs() > 0
-			if aValid != bValid {
-				return aValid
+			if ta, tb := pingTier(a), pingTier(b); ta != tb {
+				return ta < tb
 			}
 		}
 
@@ -98,6 +98,18 @@ func FilterAndSort(servers []Server, opts FilterOptions) []Server {
 	})
 
 	return result
+}
+
+func pingTier(s Server) int {
+	switch {
+	case s.LocalPingMs > 0:
+		return 0
+	case s.LocalPingMs == PingNoReply:
+		return 3
+	case s.PingMs > 0:
+		return 1
+	}
+	return 2
 }
 
 func matchesQuery(s Server, q string) bool {
@@ -236,6 +248,15 @@ func FormatPing(ms int) string {
 		return "—"
 	}
 	return fmt.Sprintf("%d ms", ms)
+}
+
+// FormatServerPing formats a server's best-known ping, showing "no reply" for
+// a server that didn't answer a probe.
+func FormatServerPing(s Server) string {
+	if s.LocalPingMs == PingNoReply {
+		return "no reply"
+	}
+	return FormatPing(s.EffectivePingMs())
 }
 
 // FormatBytes formats a byte count using IEC units.

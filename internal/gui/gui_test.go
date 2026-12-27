@@ -1,9 +1,11 @@
 package gui
 
 import (
+	"bytes"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 
+	"github.com/zrebar/LibreGate/assets"
 	"github.com/zrebar/LibreGate/internal/config"
 	"github.com/zrebar/LibreGate/internal/vpn"
 )
@@ -72,7 +75,7 @@ func TestStatusBarAndServerListInteraction(t *testing.T) {
 	if len(sl.filteredServers) != 4 {
 		t.Fatalf("expected 4 UDP servers, got %d", len(sl.filteredServers))
 	}
-	sl.protocolSelect.SetSelected("All")
+	sl.protocolSelect.SetSelected(allProtocols)
 
 	// Test sorting by Ping ascending.
 	sl.toggleHeaderSort(vpn.SortByPing)
@@ -88,6 +91,32 @@ func TestStatusBarAndServerListInteraction(t *testing.T) {
 		t.Fatalf("expected server with local ping 4ms first, got %+v", sl.filteredServers[0])
 	}
 	sl.toggleHeaderSort(vpn.SortByScore)
+
+	if sl.FiltersMatchNothing() {
+		t.Fatal("FiltersMatchNothing with no filters set")
+	}
+	sl.searchEntry.SetText("no-such-server")
+	if !sl.FiltersMatchNothing() {
+		t.Fatal("a search that hides every server should count as matching nothing")
+	}
+	sl.searchEntry.SetText("")
+	sl.protocolSelect.SetSelected("UDP")
+	if sl.FiltersMatchNothing() {
+		t.Fatal("UDP filter shows servers, so it matches something")
+	}
+	sl.protocolSelect.SetSelected(allProtocols)
+
+	// Clearing the selection only applies to the server shown in the footer.
+	sl.list.Select(0)
+	shown := sl.selectedServer.Key()
+	sl.ClearSelection("some-other-server")
+	if sl.selectedServer == nil {
+		t.Fatal("ClearSelection cleared a different server's details")
+	}
+	sl.ClearSelection(shown)
+	if sl.selectedServer != nil || sl.detailLabel.Text != "No server selected" || sl.copyIPBtn.Visible() {
+		t.Fatalf("details not cleared: %q, copy button visible=%v", sl.detailLabel.Text, sl.copyIPBtn.Visible())
+	}
 
 	cands := sl.QuickConnectCandidates("DE")
 	if len(cands) != 1 || cands[0].CountryCode != "DE" {
@@ -142,6 +171,101 @@ func TestStatusBarAndServerListInteraction(t *testing.T) {
 		defer f.Close()
 		if err := png.Encode(f, img); err != nil {
 			t.Fatalf("failed encoding PNG: %v", err)
+		}
+	}
+}
+
+func TestPingDisplayAndResortAfterProbe(t *testing.T) {
+	a := test.NewTempApp(t)
+	a.Settings().SetTheme(newLibreTheme(config.ThemeDark))
+	cfg, err := config.LoadFrom(filepath.Join(t.TempDir(), "config.json"))
+	if err != nil {
+		t.Fatalf("LoadFrom failed: %v", err)
+	}
+	sl := NewServerListView(cfg, ServerListCallbacks{})
+	sl.SetServers(testServers(), time.Now())
+	sl.setSort(vpn.SortByPing, true)
+
+	// VPN Gate's figure is muted and not bold; it isn't measured from here.
+	listed := sl.filteredServers[0]
+	if txt, col, style := pingCell(listed); txt != "9 ms" || col != mutedTextColor() || style.Bold {
+		t.Fatalf("listed ping cell = %q %v bold=%v", txt, col, style.Bold)
+	}
+
+	// Select the server that will end up on top, then report probe results.
+	const de, us = "185.220.101.4", "73.19.78.9"
+	for i, s := range sl.filteredServers {
+		if s.IP == de {
+			sl.list.Select(i)
+		}
+	}
+	sl.SetProbing(true, "0/2")
+	sl.UpdateLocalPing(de, 140)
+	sl.UpdateLocalPing(us, vpn.PingNoReply)
+	if !strings.Contains(sl.detailLabel.Text, "Your ping 140 ms (VPN Gate: 18 ms)") {
+		t.Fatalf("details footer not updated: %q", sl.detailLabel.Text)
+	}
+	if sl.filteredServers[0].IP == de {
+		t.Fatal("list re-sorted while the probe was still running")
+	}
+
+	sl.ProbeFinished()
+	if sl.pingBtn.Disabled() || sl.pingBtn.Text != "Test Ping" {
+		t.Fatalf("Test Ping button not reset: %q", sl.pingBtn.Text)
+	}
+	first, last := sl.filteredServers[0], sl.filteredServers[len(sl.filteredServers)-1]
+	if first.IP != de || last.IP != us {
+		t.Fatalf("after probe: first %s, last %s; want measured %s first and no-reply %s last", first.IP, last.IP, de, us)
+	}
+	if txt, col, style := pingCell(last); txt != "no reply" || col != pingNoReplyColor() || !style.Bold {
+		t.Fatalf("no-reply cell = %q %v bold=%v", txt, col, style.Bold)
+	}
+	if sl.selectedServer == nil || sl.selectedServer.IP != de {
+		t.Fatalf("selection lost on re-sort: %+v", sl.selectedServer)
+	}
+
+	// Results survive a server-list refresh.
+	sl.SetServers(testServers(), time.Now())
+	for _, s := range sl.allServers {
+		if (s.IP == de && s.LocalPingMs != 140) || (s.IP == us && s.LocalPingMs != vpn.PingNoReply) {
+			t.Fatalf("probe result lost on refresh: %s = %d", s.IP, s.LocalPingMs)
+		}
+	}
+}
+
+func TestRecentServerSavedOncePerConnection(t *testing.T) {
+	a := &App{}
+	srvA, srvB := testServers()[0], testServers()[1]
+	steps := []struct {
+		st   vpn.Status
+		want bool
+	}{
+		{vpn.Status{State: vpn.StateConnecting, Server: &srvA}, false},
+		{vpn.Status{State: vpn.StateConnected, Server: &srvA}, true},
+		{vpn.Status{State: vpn.StateConnected, Server: &srvA, BytesIn: 10}, false}, // traffic update
+		{vpn.Status{State: vpn.StateConnected, Server: &srvA, BytesIn: 20}, false},
+		{vpn.Status{State: vpn.StateReconnecting, Server: &srvA}, false},
+		{vpn.Status{State: vpn.StateConnected, Server: &srvA}, true}, // a real reconnect
+		{vpn.Status{State: vpn.StateConnected, Server: &srvB}, true},
+		{vpn.Status{State: vpn.StateDisconnected}, false},
+		{vpn.Status{State: vpn.StateConnected, Server: &srvB}, true},
+	}
+	for i, step := range steps {
+		if got := a.firstConnectedUpdate(step.st); got != step.want {
+			t.Fatalf("step %d (%v): got %v, want %v", i, step.st.State, got, step.want)
+		}
+	}
+}
+
+func TestTrayIconsAreSmall(t *testing.T) {
+	set := newTrayIconSet(assets.TrayIconPNG)
+	for _, res := range []fyne.Resource{set.base, set.connected, set.connecting, set.errorIcon} {
+		cfg, err := png.DecodeConfig(bytes.NewReader(res.Content()))
+		if err != nil {
+			t.Fatalf("%s: %v", res.Name(), err)
+		}
+		if cfg.Width > 64 || cfg.Height > 64 {
+			t.Fatalf("%s is %dx%d; tray icons are sent as raw pixels, keep them at 64 px", res.Name(), cfg.Width, cfg.Height)
 		}
 	}
 }

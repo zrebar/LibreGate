@@ -91,11 +91,11 @@ func NewStatusBar(cb StatusBarCallbacks) *StatusBar {
 	sb.ipText.TextStyle = fyne.TextStyle{Monospace: true}
 	sb.ipText.TextSize = 12.5
 
-	sb.downText = canvas.NewText("", color.NRGBA{R: 16, G: 185, B: 129, A: 255})
+	sb.downText = canvas.NewText("", textColors().good)
 	sb.downText.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
 	sb.downText.TextSize = 12.5
 
-	sb.upText = canvas.NewText("", color.NRGBA{R: 56, G: 189, B: 248, A: 255})
+	sb.upText = canvas.NewText("", textColors().info)
 	sb.upText.TextStyle = fyne.TextStyle{Monospace: true, Bold: true}
 	sb.upText.TextSize = 12.5
 
@@ -204,6 +204,10 @@ func (sb *StatusBar) RefreshTheme() {
 	sb.durText.Refresh()
 	sb.ipText.Color = mutedTextColor()
 	sb.ipText.Refresh()
+	sb.downText.Color = textColors().good
+	sb.downText.Refresh()
+	sb.upText.Color = textColors().info
+	sb.upText.Refresh()
 }
 
 func (sb *StatusBar) SetRefreshing(busy bool) {
@@ -242,6 +246,9 @@ func (sb *StatusBar) Update(st vpn.Status) {
 		if st.Server != nil {
 			title = fmt.Sprintf("Connected — %s (%s)", st.Server.Country, st.Server.CountryCode)
 			detail = fmt.Sprintf("%s  •  %s  •  %s", st.Server.Hostname, st.Server.IP, st.Server.ProtocolDisplay())
+		}
+		if st.Warning != "" {
+			detail = "⚠ " + st.Warning + "  •  " + detail
 		}
 		sb.titleLabel.Text = title
 		sb.titleLabel.Refresh()
@@ -301,6 +308,9 @@ func (sb *StatusBar) Update(st vpn.Status) {
 		sb.progressBar.Stop()
 		sb.progressBar.Hide()
 		sb.titleLabel.Text = "Connection Failed"
+		if st.Dropped {
+			sb.titleLabel.Text = "Connection lost, traffic is no longer protected"
+		}
 		sb.titleLabel.Refresh()
 		if st.LastError != "" {
 			sb.detailLabel.SetText(st.LastError)
@@ -323,7 +333,7 @@ func (sb *StatusBar) Update(st vpn.Status) {
 		if st.Detail != "" {
 			sb.detailLabel.SetText(st.Detail)
 		} else {
-			sb.detailLabel.SetText("Select a server below or click Quick Connect to protect your traffic")
+			sb.detailLabel.SetText("Pick a server, or use Quick Connect.")
 		}
 		sb.telemetryBox.Hide()
 

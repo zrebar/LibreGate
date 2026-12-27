@@ -1,6 +1,8 @@
 package gui
 
 import (
+	"image/color"
+
 	"fmt"
 	"strings"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -72,7 +75,8 @@ type ServerListView struct {
 	emptyLabel      *widget.Label
 	listStack       *fyne.Container
 	footer          *fyne.Container
-	detailLabel     *widget.Label
+	detailLabel     *widget.Label // selected server: name, IP and ping
+	detailLabel2    *widget.Label // selected server: operator, uptime, sessions, logs
 	copyIPBtn       *widget.Button
 	exportBtn       *widget.Button
 	deleteCustomBtn *widget.Button
@@ -96,7 +100,7 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 
 	// Search input with inline clear action.
 	sl.searchEntry = widget.NewEntry()
-	sl.searchEntry.SetPlaceHolder("Search country, code, hostname, IP, or operator...")
+	sl.searchEntry.SetPlaceHolder("Search servers…")
 	sl.searchEntry.OnChanged = func(string) {
 		sl.applyFilters()
 	}
@@ -105,7 +109,10 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 		sl.searchEntry.SetText("")
 	})
 	clearSearchBtn.Importance = widget.LowImportance
-	searchBox := container.NewBorder(nil, nil, nil, clearSearchBtn, sl.searchEntry)
+	// The search box never shrinks below a usable width; the rest of the bar
+	// keeps the window's minimum width under 960 px (half a 1920 px screen).
+	searchBox := container.NewBorder(nil, nil, nil, clearSearchBtn,
+		container.New(minWidthLayout{width: 160}, sl.searchEntry))
 
 	// Country dropdown.
 	sl.countrySelect = widget.NewSelect([]string{"All Countries"}, func(string) {
@@ -114,10 +121,11 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 	sl.countrySelect.Selected = "All Countries"
 
 	// Protocol filter.
-	sl.protocolSelect = widget.NewSelect([]string{"All", "TCP", "UDP"}, func(string) {
+	sl.protocolSelect = widget.NewSelect([]string{allProtocols, "TCP", "UDP"}, func(string) {
 		sl.applyFilters()
 	})
-	sl.protocolSelect.Selected = "All"
+	sl.protocolSelect.PlaceHolder = allProtocols // a Select's minimum width follows its placeholder
+	sl.protocolSelect.Selected = allProtocols
 
 	// Favorites filter toggle.
 	sl.favFilterBtn = widget.NewButtonWithIcon("Favorites", iconStarOutline, func() {
@@ -161,6 +169,7 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 		}
 	})
 	sl.sortSelect.Selected = selectedSortLabel
+	sl.sortSelect.PlaceHolder = widestLabel(sortLabels) // fits every option without the default's extra width
 
 	sl.sortDirBtn = widget.NewButton(sortDirLabel(sl.sortAsc), func() {
 		sl.setSort(sl.sortBy, !sl.sortAsc)
@@ -312,13 +321,7 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 			speedTxt.Refresh()
 
 			pingTxt := row[4].(*canvas.Text)
-			effPing := srv.EffectivePingMs()
-			if srv.LocalPingMs > 0 {
-				pingTxt.Text = fmt.Sprintf("%d ms", srv.LocalPingMs)
-			} else {
-				pingTxt.Text = vpn.FormatPing(effPing)
-			}
-			pingTxt.Color = pingQualityColor(effPing)
+			pingTxt.Text, pingTxt.Color, pingTxt.TextStyle = pingCell(srv)
 			pingTxt.Refresh()
 
 			protoCenter := row[5].(*fyne.Container)
@@ -380,8 +383,10 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 	sl.listStack = container.NewStack(sl.list, container.NewCenter(sl.emptyLabel))
 
 	// Bottom details & status footer.
-	sl.detailLabel = widget.NewLabel("Select a server to inspect operator, uptime, log policy, or export .ovpn")
+	sl.detailLabel = widget.NewLabel("")
 	sl.detailLabel.Truncation = fyne.TextTruncateEllipsis
+	sl.detailLabel2 = widget.NewLabel("")
+	sl.detailLabel2.Truncation = fyne.TextTruncateEllipsis
 
 	sl.copyIPBtn = widget.NewButtonWithIcon("Copy IP", theme.ContentCopyIcon(), func() {
 		if sl.selectedServer != nil && sl.cb.OnCopyIP != nil {
@@ -417,7 +422,7 @@ func NewServerListView(cfg *config.Config, cb ServerListCallbacks) *ServerListVi
 				nil,
 				nil,
 				container.NewHBox(sl.copyIPBtn, sl.exportBtn, sl.deleteCustomBtn, widget.NewSeparator(), sl.countLabel),
-				sl.detailLabel,
+				container.New(layout.NewCustomPaddedVBoxLayout(0), sl.detailLabel, sl.detailLabel2),
 			),
 		),
 	)
@@ -456,7 +461,45 @@ func (sl *ServerListView) SetProbing(busy bool, progress string) {
 	}
 }
 
-// UpdateLocalPing stores a measured client-side latency for a server key and refreshes the list.
+// pingCell returns how a server's ping is shown in the list. A latency
+// measured from this machine is bold and colored by quality; VPN Gate's own
+// figure, which isn't measured from here, is muted; a relay that didn't
+// answer a probe says so in red.
+func pingCell(s vpn.Server) (string, color.Color, fyne.TextStyle) {
+	bold := fyne.TextStyle{Monospace: true, Bold: true}
+	plain := fyne.TextStyle{Monospace: true}
+	switch {
+	case s.LocalPingMs > 0:
+		return vpn.FormatPing(s.LocalPingMs), pingQualityColor(s.LocalPingMs), bold
+	case s.LocalPingMs == vpn.PingNoReply:
+		return "no reply", pingNoReplyColor(), bold
+	case s.PingMs > 0:
+		return vpn.FormatPing(s.PingMs), mutedTextColor(), plain
+	}
+	return "—", mutedTextColor(), plain
+}
+
+// pingDetail describes a server's ping for the details footer, saying which
+// figure was measured from this machine and which comes from VPN Gate. It is
+// kept short so the rest of the footer stays visible.
+func pingDetail(s vpn.Server) string {
+	listed := ""
+	if s.PingMs > 0 {
+		listed = fmt.Sprintf(" (VPN Gate: %d ms)", s.PingMs)
+	}
+	switch {
+	case s.LocalPingMs > 0:
+		return fmt.Sprintf("Your ping %d ms%s", s.LocalPingMs, listed)
+	case s.LocalPingMs == vpn.PingNoReply:
+		return "No reply" + listed
+	case s.PingMs > 0:
+		return fmt.Sprintf("Ping %d ms per VPN Gate", s.PingMs)
+	}
+	return "Ping unknown"
+}
+
+// UpdateLocalPing stores a Test Ping result for a server key (a latency,
+// vpn.PingNoReply, or 0 if it couldn't be probed) and refreshes its row.
 func (sl *ServerListView) UpdateLocalPing(key string, ms int) {
 	for i := range sl.allServers {
 		if sl.allServers[i].Key() == key {
@@ -469,6 +512,33 @@ func (sl *ServerListView) UpdateLocalPing(key string, ms int) {
 			sl.filteredServers[i].LocalPingMs = ms
 			sl.list.RefreshItem(i)
 			break
+		}
+	}
+	if sl.selectedServer != nil && sl.selectedServer.Key() == key {
+		sl.selectedServer.LocalPingMs = ms
+		sl.updateDetailsFooter()
+	}
+}
+
+// ProbeFinished ends the Test Ping progress display and, when the list is
+// sorted by ping, re-sorts it with the new figures, keeping the selection.
+func (sl *ServerListView) ProbeFinished() {
+	sl.SetProbing(false, "")
+	if sl.sortBy != vpn.SortByPing {
+		return
+	}
+	var key string
+	if sl.selectedServer != nil {
+		key = sl.selectedServer.Key()
+	}
+	sl.applyFilters()
+	if key == "" {
+		return
+	}
+	for i, s := range sl.filteredServers {
+		if s.Key() == key {
+			sl.list.Select(i)
+			return
 		}
 	}
 }
@@ -550,10 +620,10 @@ func (sl *ServerListView) updateHeaderLabels() {
 
 // SetServers updates the full server pool and refreshes dropdowns & filtered list.
 func (sl *ServerListView) SetServers(servers []vpn.Server, fetchedAt time.Time) {
-	// Preserve any previously measured local pings across refreshes.
+	// Keep Test Ping results (latencies and "no reply") across refreshes.
 	prevPings := make(map[string]int, len(sl.allServers))
 	for _, s := range sl.allServers {
-		if s.LocalPingMs > 0 {
+		if s.PingMeasured() {
 			prevPings[s.Key()] = s.LocalPingMs
 		}
 	}
@@ -592,9 +662,22 @@ func (sl *ServerListView) SetServers(servers []vpn.Server, fetchedAt time.Time) 
 }
 
 // SetConnectionStatus refreshes list rows to reflect the currently active VPN server.
+// SetConnectionStatus records the connection status. Rows only show the state
+// and which server is active, so the list is redrawn only when one of those
+// changes, not on every per-second traffic update.
 func (sl *ServerListView) SetConnectionStatus(st vpn.Status) {
+	changed := st.State != sl.activeStatus.State || statusServerKey(st) != statusServerKey(sl.activeStatus)
 	sl.activeStatus = st
-	sl.list.Refresh()
+	if changed {
+		sl.list.Refresh()
+	}
+}
+
+func statusServerKey(st vpn.Status) string {
+	if st.Server == nil {
+		return ""
+	}
+	return st.Server.Key()
 }
 
 // SetStatusText overrides the footer count text temporarily (e.g. while fetching).
@@ -642,6 +725,35 @@ func (sl *ServerListView) selectedCountryName() string {
 	return ""
 }
 
+// ClearSelection clears the details footer if it shows the server with key,
+// for example after that server was deleted.
+func (sl *ServerListView) ClearSelection(key string) {
+	if sl.selectedServer == nil || sl.selectedServer.Key() != key {
+		return
+	}
+	sl.selectedServer = nil
+	sl.list.UnselectAll()
+	sl.updateDetailsFooter()
+}
+
+// FiltersMatchNothing reports whether a search or filter is set and hides
+// every server, in which case Quick Connect would fall back to all servers.
+func (sl *ServerListView) FiltersMatchNothing() bool {
+	if len(sl.filteredServers) > 0 || len(sl.allServers) == 0 {
+		return false
+	}
+	return strings.TrimSpace(sl.searchEntry.Text) != "" || sl.selectedCountryName() != "" ||
+		sl.selectedProtocol() != "" || sl.favoritesOnly
+}
+
+// selectedProtocol returns the protocol filter, or "" for all protocols.
+func (sl *ServerListView) selectedProtocol() string {
+	if sl.protocolSelect.Selected == allProtocols {
+		return ""
+	}
+	return sl.protocolSelect.Selected
+}
+
 func (sl *ServerListView) applyFilters() {
 	favs := make(map[string]bool)
 	for _, k := range sl.cfg.Snapshot().Favorites {
@@ -651,7 +763,7 @@ func (sl *ServerListView) applyFilters() {
 	opts := vpn.FilterOptions{
 		Query:         sl.searchEntry.Text,
 		Country:       sl.selectedCountryName(),
-		Protocol:      sl.protocolSelect.Selected,
+		Protocol:      sl.selectedProtocol(),
 		FavoritesOnly: sl.favoritesOnly,
 		Favorites:     favs,
 		SortBy:        sl.sortBy,
@@ -677,7 +789,8 @@ func (sl *ServerListView) applyFilters() {
 
 func (sl *ServerListView) updateDetailsFooter() {
 	if sl.selectedServer == nil {
-		sl.detailLabel.SetText("Select a server to inspect operator, uptime, log policy, or export .ovpn")
+		sl.detailLabel.SetText("No server selected")
+		sl.detailLabel2.SetText("Select one to see its operator, uptime and log policy, or to export its profile.")
 		sl.copyIPBtn.Hide()
 		sl.exportBtn.Hide()
 		sl.deleteCustomBtn.Hide()
@@ -695,14 +808,9 @@ func (sl *ServerListView) updateDetailsFooter() {
 	if logPolicy == "" {
 		logPolicy = "Unknown"
 	}
-	pingInfo := ""
-	if s.LocalPingMs > 0 {
-		pingInfo = fmt.Sprintf("  •  Local Ping: %d ms", s.LocalPingMs)
-	}
-	sl.detailLabel.SetText(fmt.Sprintf(
-		"%s (%s)  •  Operator: %s  •  Uptime: %s  •  Sessions: %d  •  Logs: %s%s",
-		s.Hostname, s.IP, op, vpn.FormatUptime(s.UptimeMs), s.Sessions, logPolicy, pingInfo,
-	))
+	sl.detailLabel.SetText(fmt.Sprintf("%s (%s)  •  %s", s.Hostname, s.IP, pingDetail(*s)))
+	sl.detailLabel2.SetText(fmt.Sprintf("Operator: %s  •  Uptime: %s  •  Sessions: %d  •  Logs: %s",
+		op, vpn.FormatUptime(s.UptimeMs), s.Sessions, logPolicy))
 	sl.copyIPBtn.Show()
 	sl.exportBtn.Show()
 	if s.Custom {

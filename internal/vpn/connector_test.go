@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -53,67 +54,9 @@ func TestConnectorStateAndByteCountParsing(t *testing.T) {
 	}
 }
 
-func TestSanitizeOpenVPNConfig(t *testing.T) {
-	raw := `client
-dev tun
-proto tcp
-remote 1.2.3.4 443
-script-security 2
-up /bin/sh -c "id"
-down /tmp/evil.sh
-plugin /tmp/evil.so
-management 0.0.0.0 7505
-<ca>
------BEGIN CERTIFICATE-----
-script-security 2
------END CERTIFICATE-----
-</ca>
-`
-	sanitized, stripped := SanitizeOpenVPNConfig([]byte(raw))
-	out := string(sanitized)
-
-	if len(stripped) != 5 {
-		t.Fatalf("expected 5 stripped directives, got %d: %v", len(stripped), stripped)
-	}
-	if strings.Contains(out, "up /bin/sh") || strings.Contains(out, "plugin /tmp") || strings.Contains(out, "management 0.0.0.0") {
-		t.Fatalf("dangerous directive remained in sanitized config:\n%s", out)
-	}
-	if !strings.Contains(out, "remote 1.2.3.4 443") {
-		t.Fatalf("expected safe directives to be preserved:\n%s", out)
-	}
-	if !strings.Contains(out, "<ca>\n-----BEGIN CERTIFICATE-----\nscript-security 2\n-----END CERTIFICATE-----\n</ca>") {
-		t.Fatalf("expected inline certificate block to be preserved verbatim:\n%s", out)
-	}
-}
-
-func TestProbeServerLatency(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to open listener: %v", err)
-	}
-	defer ln.Close()
-
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			_ = conn.Close()
-		}
-	}()
-
-	port := ln.Addr().(*net.TCPAddr).Port
-	srv := Server{IP: "127.0.0.1", Port: port, Protocol: "TCP"}
-	ms := ProbeServerLatency(context.Background(), srv, time.Second)
-	if ms < 1 {
-		t.Fatalf("expected positive latency ms, got %d", ms)
-	}
-}
-
 func TestCustomProfileImportAndPersistence(t *testing.T) {
 	raw := "client\ndev tun\nproto udp\nremote 198.51.100.10 1194\n"
-	srv, err := ImportConfigBytes("my-office.ovpn", []byte(raw))
+	srv, _, err := ImportConfigBytes("my-office.ovpn", []byte(raw))
 	if err != nil {
 		t.Fatalf("ImportConfigBytes failed: %v", err)
 	}
@@ -143,7 +86,7 @@ func TestCustomProfileImportAndPersistence(t *testing.T) {
 func TestConnectorMockManagementLifecycle(t *testing.T) {
 	c := NewConnector()
 	c.findOpenVPNFn = func(string) (string, error) { return os.Args[0], nil }
-	c.checkCipherFn = func(string) bool { return false }
+	c.versionFn = func(string) openVPNVersion { return openVPNVersion{major: 2, minor: 6} }
 	c.buildCmdFn = func(ctx context.Context, bin string, args []string) (*exec.Cmd, error) {
 		var host, port, authPath string
 		for i := 0; i < len(args); i++ {
@@ -236,11 +179,169 @@ func TestHelperMockOpenVPN(t *testing.T) {
 		line = strings.TrimSpace(line)
 		switch line {
 		case "hold release":
+			if prefix := os.Getenv("GO_MOCK_SLOW_PREFIX"); prefix != "" {
+				// Servers whose profile mentions prefix never answer, like a dead relay.
+				if profile, _ := os.ReadFile(strings.TrimSuffix(authPath, ".auth") + ".ovpn"); strings.Contains(string(profile), prefix) {
+					_, _ = fmt.Fprintln(conn, ">STATE:1700000001,WAIT,,,,,,")
+					continue
+				}
+			}
 			_, _ = fmt.Fprintln(conn, ">STATE:1700000001,CONNECTED,SUCCESS,10.8.0.2,203.0.113.5,443,,")
 			_, _ = fmt.Fprintln(conn, ">BYTECOUNT:2048,1024")
+			if os.Getenv("GO_MOCK_DROP") == "1" {
+				// Simulate the relay going away: OpenVPN exits without being asked to.
+				time.Sleep(100 * time.Millisecond)
+				_, _ = fmt.Fprintln(conn, ">STATE:1700000003,EXITING,ping-restart,,,,,")
+				os.Exit(0)
+			}
 		case "signal SIGTERM":
 			_, _ = fmt.Fprintln(conn, ">STATE:1700000002,EXITING,SIGTERM,,,,,")
 			os.Exit(0)
 		}
+	}
+}
+
+// newMockConnector returns a Connector whose OpenVPN is the helper process above. extraEnv is
+// passed to the helper, and the OpenVPN arguments of the last launch are stored in *lastArgs.
+func newMockConnector(t *testing.T, lastArgs *[]string, extraEnv ...string) *Connector {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	c := NewConnector()
+	c.findOpenVPNFn = func(string) (string, error) { return os.Args[0], nil }
+	c.versionFn = func(string) openVPNVersion { return openVPNVersion{major: 2, minor: 7, dnsUpdown: true} }
+	c.buildCmdFn = func(ctx context.Context, bin string, args []string) (*exec.Cmd, error) {
+		if lastArgs != nil {
+			*lastArgs = args
+		}
+		var host, port, authPath string
+		for i := 0; i+3 < len(args); i++ {
+			if args[i] == "--management" {
+				host, port, authPath = args[i+1], args[i+2], args[i+3]
+			}
+		}
+		cmd := exec.CommandContext(ctx, bin, "-test.run=TestHelperMockOpenVPN", "--", host, port, authPath)
+		cmd.Env = append(append(os.Environ(), "GO_WANT_MOCK_OPENVPN=1"), extraEnv...)
+		return cmd, nil
+	}
+	return c
+}
+
+func mockServer() Server { return mockServerAt("203.0.113.5") }
+
+func mockServerAt(ip string) Server {
+	ovpn := base64.StdEncoding.EncodeToString([]byte("client\ndev tun\nproto tcp\nremote " + ip + " 443\n"))
+	return Server{IP: ip, Hostname: "mock-" + ip, Country: "Japan", CountryCode: "JP", OpenVPNBase64: ovpn}
+}
+
+func waitForStatus(t *testing.T, c *Connector, what string, ok func(Status) bool) Status {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := c.Status(); ok(st) {
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s; status=%+v", what, c.Status())
+	return Status{}
+}
+
+func TestConnectorReportsDroppedTunnel(t *testing.T) {
+	c := newMockConnector(t, nil, "GO_MOCK_DROP=1")
+	if err := c.Connect(mockServer(), ConnectOptions{ConnectTimeout: 5 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	st := waitForStatus(t, c, "dropped state", func(s Status) bool { return s.State == StateError })
+	if !st.Dropped {
+		t.Fatalf("an established tunnel that ended on its own must be marked Dropped: %+v", st)
+	}
+
+	// A user disconnect must not look like a drop.
+	c2 := newMockConnector(t, nil)
+	if err := c2.Connect(mockServer(), ConnectOptions{ConnectTimeout: 5 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, c2, "connected", func(s Status) bool { return s.State == StateConnected })
+	_ = c2.Disconnect()
+	if st := c2.Status(); st.Dropped || st.State != StateDisconnected {
+		t.Fatalf("user disconnect reported as %+v", st)
+	}
+}
+
+func TestConnectorPassesSecurityArgs(t *testing.T) {
+	var args []string
+	c := newMockConnector(t, &args)
+	if err := c.Connect(mockServer(), ConnectOptions{ConnectTimeout: 5 * time.Second, DNSLeakProtection: true, BlockIPv6: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, c, "connected", func(s Status) bool { return s.State == StateConnected })
+	_ = c.Disconnect()
+
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "--script-security 0") {
+		t.Fatalf("--script-security 0 blocks OpenVPN's own helpers: %s", joined)
+	}
+	if ipv6Available() != strings.Contains(joined, "--block-ipv6") {
+		t.Fatalf("IPv6 blocking args (ipv6Available=%v): %s", ipv6Available(), joined)
+	}
+}
+
+func waitingOn(ip string) func(Status) bool {
+	return func(s Status) bool {
+		return s.State == StateConnecting && s.Server != nil && s.Server.IP == ip && s.Detail == "Waiting for server response..."
+	}
+}
+
+// Clicking a server while Quick Connect is still trying another one must keep the new
+// connection; the cancelled attempt used to tear it down.
+func TestConnectDuringFailoverKeepsNewConnection(t *testing.T) {
+	c := newMockConnector(t, nil, "GO_MOCK_SLOW_PREFIX=198.51.100.")
+	opts := ConnectOptions{ConnectTimeout: 20 * time.Second}
+	errc := make(chan error, 1)
+	go func() {
+		errc <- c.ConnectWithFailover(context.Background(), []Server{mockServerAt("198.51.100.1"), mockServerAt("198.51.100.2")}, opts)
+	}()
+	waitForStatus(t, c, "Quick Connect waiting on its first server", waitingOn("198.51.100.1"))
+
+	if err := c.Connect(mockServerAt("203.0.113.7"), opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-errc; !errors.Is(err, ErrCancelled) {
+		t.Fatalf("superseded Quick Connect returned %v, want ErrCancelled", err)
+	}
+	waitForStatus(t, c, "the user's connection", func(s Status) bool {
+		return s.State == StateConnected && s.Server != nil && s.Server.IP == "203.0.113.7"
+	})
+	time.Sleep(300 * time.Millisecond) // give any stray cleanup time to run
+	if st := c.Status(); st.State != StateConnected || st.Server == nil || st.Server.IP != "203.0.113.7" {
+		t.Fatalf("the user's connection was torn down: %+v", st)
+	}
+	_ = c.Disconnect()
+}
+
+func TestCancelQuickConnectReturnsErrCancelled(t *testing.T) {
+	c := newMockConnector(t, nil, "GO_MOCK_SLOW_PREFIX=198.51.100.")
+	errc := make(chan error, 1)
+	go func() {
+		errc <- c.ConnectWithFailover(context.Background(), []Server{mockServerAt("198.51.100.1"), mockServerAt("198.51.100.2")}, ConnectOptions{ConnectTimeout: 20 * time.Second})
+	}()
+	waitForStatus(t, c, "Quick Connect waiting", waitingOn("198.51.100.1"))
+	_ = c.Disconnect()
+	if err := <-errc; !errors.Is(err, ErrCancelled) {
+		t.Fatalf("Cancel returned %v, want ErrCancelled (the GUI ignores it instead of showing an error)", err)
+	}
+	if st := c.Status(); st.State != StateDisconnected {
+		t.Fatalf("after Cancel the failover moved on to another server: %+v", st)
+	}
+
+	// Cancelling the caller's context reports the context error instead.
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		errc <- c.ConnectWithFailover(ctx, []Server{mockServerAt("198.51.100.1")}, ConnectOptions{ConnectTimeout: 20 * time.Second})
+	}()
+	waitForStatus(t, c, "Quick Connect waiting", waitingOn("198.51.100.1"))
+	cancel()
+	if err := <-errc; !errors.Is(err, context.Canceled) {
+		t.Fatalf("context cancel returned %v, want context.Canceled", err)
 	}
 }

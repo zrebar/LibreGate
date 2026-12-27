@@ -22,6 +22,7 @@ type Settings struct {
 	AutoRefresh       bool     `json:"auto_refresh"`
 	LegacyCiphers     bool     `json:"legacy_ciphers"`
 	DNSLeakProtection bool     `json:"dns_leak_protection"`
+	BlockIPv6         bool     `json:"block_ipv6"`
 	AllowHTTPFallback bool     `json:"allow_http_fallback"`
 	AutoFailover      bool     `json:"auto_failover"`
 	ConnectTimeoutSec int      `json:"connect_timeout_sec"`
@@ -55,6 +56,7 @@ func Default() *Config {
 			AutoRefresh:       true,
 			LegacyCiphers:     true,
 			DNSLeakProtection: true,
+			BlockIPv6:         true,
 			AllowHTTPFallback: false,
 			AutoFailover:      true,
 			ConnectTimeoutSec: 25,

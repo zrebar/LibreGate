@@ -4,6 +4,12 @@ This directory contains all packaging manifests and build scripts used to distri
 
 ## Automated Release Artifacts
 
+Before tagging, update the version in `FyneApp.toml`, `CHANGELOG.md`, the AppStream metainfo and the store manifests in this folder, then check that they all agree:
+
+```bash
+CHECK_VERSION=1.0.7 make check-version   # without CHECK_VERSION it checks against the latest tag
+```
+
 Whenever a tag matching `v*` is pushed (e.g. `git tag v0.7.0 && git push origin v0.7.0`), [`.github/workflows/release.yml`](../.github/workflows/release.yml) automatically builds and attaches the following assets to the GitHub Release:
 
 | Platform | Architecture | Formats Produced |

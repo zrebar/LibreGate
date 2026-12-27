@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -57,5 +58,19 @@ func TestLoadSaveAndFavorites(t *testing.T) {
 	}
 	if !snap.DNSLeakProtection || !snap.AutoFailover || snap.AllowHTTPFallback || snap.ConnectTimeoutSec != 25 {
 		t.Fatalf("unexpected hardened defaults: %+v", snap)
+	}
+}
+
+func TestBlockIPv6DefaultsOnForOldConfigs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"theme":"dark","dns_leak_protection":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadFrom(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Snapshot().BlockIPv6 {
+		t.Fatal("configs saved before block_ipv6 existed must get IPv6 blocking turned on")
 	}
 }

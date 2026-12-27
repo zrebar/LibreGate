@@ -187,7 +187,7 @@ func cliList(args []string, store *vpn.Store) int {
 	sortBy := fs.String("sort", "score", "sort by: score, speed, ping, country, sessions, uptime")
 	limit := fs.Int("limit", 25, "max servers to show (0 = all)")
 	refresh := fs.Bool("refresh", false, "ignore the cache and fetch a fresh list")
-	probePing := fs.Bool("ping", false, "measure real TCP latency from this machine")
+	probePing := fs.Bool("ping", false, "measure latency from this machine with an OpenVPN handshake (TCP or UDP)")
 	asJSON := fs.Bool("json", false, "print JSON instead of a table")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
@@ -236,11 +236,9 @@ func cliList(args []string, store *vpn.Store) int {
 		var mu sync.Mutex
 		latencies := make(map[string]int, len(filtered))
 		vpn.ProbeLatencies(ctx, filtered, 16, func(key string, ms int) {
-			if ms > 0 {
-				mu.Lock()
-				latencies[key] = ms
-				mu.Unlock()
-			}
+			mu.Lock()
+			latencies[key] = ms
+			mu.Unlock()
 		})
 		for i := range filtered {
 			filtered[i].LocalPingMs = latencies[filtered[i].Key()]
@@ -273,11 +271,14 @@ func cliList(args []string, store *vpn.Store) int {
 	for _, s := range filtered {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			s.CountryCode, s.Country, s.Hostname, s.IP, s.ProtocolDisplay(),
-			vpn.FormatSpeed(s.SpeedBps), vpn.FormatPing(s.EffectivePingMs()),
+			vpn.FormatSpeed(s.SpeedBps), vpn.FormatServerPing(s),
 			vpn.FormatUptime(s.UptimeMs), vpn.FormatScore(s.Score))
 	}
 	_ = w.Flush()
 	fmt.Fprintf(os.Stderr, "\nShowing %d of %d servers. Connect with: libregate connect <IP>\n", len(filtered), total)
+	if !*probePing {
+		fmt.Fprintln(os.Stderr, "PING is the figure VPN Gate lists, not measured from here; add --ping to measure yours.")
+	}
 	return exitOK
 }
 
@@ -431,6 +432,9 @@ func cliConnect(args []string, cfg *config.Config, store *vpn.Store, connector *
 		fmt.Printf("[%s] %s%s%s\n", ts, st.State, where, detail)
 		if st.State == vpn.StateConnected && !hinted {
 			hinted = true
+			if st.Warning != "" {
+				fmt.Printf("Warning: %s\n", st.Warning)
+			}
 			fmt.Println("Press Ctrl+C to disconnect.")
 		}
 	})
@@ -446,6 +450,7 @@ func cliConnect(args []string, cfg *config.Config, store *vpn.Store, connector *
 		VPNCommand:        snap.VPNCommand,
 		LegacyCiphers:     snap.LegacyCiphers,
 		DNSLeakProtection: snap.DNSLeakProtection,
+		BlockIPv6:         snap.BlockIPv6,
 		ConnectTimeout:    time.Duration(*timeoutSec) * time.Second,
 		ExtraArgs:         snap.ExtraArgs,
 	}
@@ -455,7 +460,7 @@ func cliConnect(args []string, cfg *config.Config, store *vpn.Store, connector *
 	}
 	// ConnectWithFailover blocks until the tunnel is up, every candidate failed, or ctx is cancelled.
 	if err := connector.ConnectWithFailover(ctx, candidates, opts); err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, vpn.ErrCancelled) {
 			fmt.Println("\nCancelled.")
 			return exitInterrupted
 		}
@@ -535,6 +540,14 @@ func cliDoctor(cfg *config.Config, store *vpn.Store) int {
 		fmt.Printf("             install it with: %s\n", openVPNInstallHint())
 	} else {
 		fmt.Printf("✓ OpenVPN    %s (%s)\n", ver, bin)
+		switch ok, msg := vpn.DNSProtectionStatus(snap.VPNCommand); {
+		case !snap.DNSLeakProtection:
+			fmt.Println("• DNS        leak protection is turned off in Settings")
+		case ok:
+			fmt.Println("✓ DNS        leak protection available")
+		default:
+			fmt.Printf("✗ DNS        %s\n", msg)
+		}
 	}
 
 	if p := cfg.Path(); p == "" {

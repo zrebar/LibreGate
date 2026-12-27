@@ -31,8 +31,11 @@ type ConnectOptions struct {
 	VPNCommand        string
 	LegacyCiphers     bool
 	DNSLeakProtection bool
-	ConnectTimeout    time.Duration
-	ExtraArgs         []string
+	// BlockIPv6 routes all IPv6 traffic into the tunnel and rejects it there, so dual-stack
+	// machines cannot leak IPv6 around IPv4-only relays.
+	BlockIPv6      bool
+	ConnectTimeout time.Duration
+	ExtraArgs      []string
 }
 
 type activeSession struct {
@@ -61,19 +64,19 @@ func (s *activeSession) markConnected() {
 
 // Connector manages OpenVPN connections via the authenticated localhost management interface.
 type Connector struct {
-	opMu           sync.Mutex // serializes Connect/Disconnect operations
-	mu             sync.RWMutex
-	status         Status
-	session        *activeSession
-	failoverCancel context.CancelFunc
-	logs           []LogEntry
-	onStatus       func(Status)
-	onLog          func(LogEntry)
+	opMu     sync.Mutex // serializes Connect/Disconnect operations
+	mu       sync.RWMutex
+	status   Status
+	session  *activeSession
+	failover *failoverRun
+	logs     []LogEntry
+	onStatus func(Status)
+	onLog    func(LogEntry)
 
 	// Test hooks (default to production implementations when nil).
 	findOpenVPNFn func(string) (string, error)
 	buildCmdFn    func(context.Context, string, []string) (*exec.Cmd, error)
-	checkCipherFn func(string) bool
+	versionFn     func(string) openVPNVersion
 }
 
 // NewConnector creates a ready-to-use Connector in the Disconnected state.
@@ -131,16 +134,7 @@ func CheckOpenVPN(customPath string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	out, _ := buildOpenVPNCmd(ctx, bin, "--version").CombinedOutput()
-	firstLine := ""
-	if idx := bytes.IndexByte(out, '\n'); idx > 0 {
-		firstLine = strings.TrimSpace(string(out[:idx]))
-	} else {
-		firstLine = strings.TrimSpace(string(out))
-	}
+	firstLine := detectOpenVPNVersion(bin).firstLine
 	if firstLine == "" {
 		firstLine = "OpenVPN installed"
 	}
@@ -178,8 +172,17 @@ func (c *Connector) Connect(server Server, opts ConnectOptions) error {
 	return err
 }
 
+// ErrCancelled is returned by ConnectWithFailover when the user stopped the attempt:
+// Disconnect, connecting to another server, or dismissing the administrator prompt.
+var ErrCancelled = errors.New("connection attempt cancelled")
+
+// failoverRun identifies one ConnectWithFailover call, so a finished run never clears or
+// cancels a newer one.
+type failoverRun struct{ cancel context.CancelFunc }
+
 // ConnectWithFailover tries each candidate server in order (up to 5) until one establishes a tunnel.
-// It stops immediately if the user cancels authentication, clicks Disconnect, or cancels ctx.
+// It stops when the user cancels authentication, clicks Disconnect, connects elsewhere, or ctx is
+// cancelled. User cancellation returns ErrCancelled; cancelling ctx returns ctx.Err().
 func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server, opts ConnectOptions) error {
 	if len(candidates) == 0 {
 		return errors.New("no candidate servers provided")
@@ -190,26 +193,38 @@ func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server
 
 	c.cancelFailover()
 	fCtx, fCancel := context.WithCancel(ctx)
+	run := &failoverRun{cancel: fCancel}
 	c.mu.Lock()
-	c.failoverCancel = fCancel
+	c.failover = run
 	c.mu.Unlock()
 	defer func() {
 		fCancel()
 		c.mu.Lock()
-		c.failoverCancel = nil
+		if c.failover == run {
+			c.failover = nil
+		}
 		c.mu.Unlock()
 	}()
+	cancelled := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return ErrCancelled
+	}
 
 	var lastErr error
 	for i, srv := range candidates {
-		if fCtx.Err() != nil {
-			return fCtx.Err()
-		}
 		if i > 0 {
 			c.appendLog("INFO", fmt.Sprintf("Failover (%d/%d): trying %s (%s)...", i+1, len(candidates), srv.Hostname, srv.Country))
 		}
 
+		// Check for cancellation while holding opMu: Connect and Disconnect cancel the run
+		// before taking opMu, so a cancelled run can never start a session over theirs.
 		c.opMu.Lock()
+		if fCtx.Err() != nil {
+			c.opMu.Unlock()
+			return cancelled()
+		}
 		sess, err := c.connectLocked(srv, opts)
 		c.opMu.Unlock()
 		if err != nil {
@@ -222,7 +237,7 @@ func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server
 			return nil
 		case <-sess.done:
 			if sess.userDisconnect.Load() || sess.authCancelled.Load() {
-				return nil
+				return cancelled()
 			}
 			st := c.Status()
 			if st.LastError != "" {
@@ -231,8 +246,8 @@ func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server
 				lastErr = fmt.Errorf("connection to %s closed before tunnel established", srv.Hostname)
 			}
 		case <-fCtx.Done():
-			_ = c.Disconnect()
-			return fCtx.Err()
+			c.disconnectSession(sess)
+			return cancelled()
 		}
 	}
 
@@ -244,11 +259,24 @@ func (c *Connector) ConnectWithFailover(ctx context.Context, candidates []Server
 
 func (c *Connector) cancelFailover() {
 	c.mu.Lock()
-	cancel := c.failoverCancel
-	c.failoverCancel = nil
+	run := c.failover
+	c.failover = nil
 	c.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if run != nil {
+		run.cancel()
+	}
+}
+
+// disconnectSession stops sess only if it is still the active session, so cleanup from an
+// older attempt never tears down a connection the user started since.
+func (c *Connector) disconnectSession(sess *activeSession) {
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+	c.mu.RLock()
+	current := c.session == sess
+	c.mu.RUnlock()
+	if current {
+		_ = c.disconnectLocked()
 	}
 }
 
@@ -274,9 +302,15 @@ func (c *Connector) connectLocked(server Server, opts ConnectOptions) (*activeSe
 		return nil, err
 	}
 
-	configBytes, stripped := SanitizeOpenVPNConfig(rawConfigBytes)
+	configBytes, stripped, err := SanitizeOpenVPNConfig(rawConfigBytes)
+	if err != nil {
+		err = fmt.Errorf("refusing to use this server's OpenVPN profile: %w", err)
+		c.appendLog("ERROR", err.Error())
+		c.setError(&server, err.Error())
+		return nil, err
+	}
 	if len(stripped) > 0 {
-		c.appendLog("WARN", fmt.Sprintf("Sanitized untrusted OpenVPN directives: %s", strings.Join(stripped, ", ")))
+		c.appendLog("WARN", fmt.Sprintf("Removed OpenVPN directives that are not on the allowlist: %s", strings.Join(stripped, ", ")))
 	}
 
 	runtimeDir, err := runtimeCacheDir()
@@ -330,13 +364,20 @@ func (c *Connector) connectLocked(server Server, opts ConnectOptions) (*activeSe
 		"--management", "127.0.0.1", strconv.Itoa(port), authPath,
 		"--auth-nocache",
 	}
-	args = append(args, platformDNSArgs(opts.DNSLeakProtection)...)
-
-	checkCipher := c.checkCipherFn
-	if checkCipher == nil {
-		checkCipher = supportsDataCiphers
+	versionFn := c.versionFn
+	if versionFn == nil {
+		versionFn = detectOpenVPNVersion
 	}
-	if opts.LegacyCiphers && checkCipher(bin) {
+	ver := versionFn(bin)
+	securityArgs, dnsWarning := platformSecurityArgs(opts.DNSLeakProtection, ver)
+	args = append(args, securityArgs...)
+
+	if opts.BlockIPv6 && ipv6Available() {
+		args = append(args, blockIPv6Args...)
+	}
+
+	// --data-ciphers exists since OpenVPN 2.5; assume a modern build if the version is unknown.
+	if opts.LegacyCiphers && (!ver.known() || ver.atLeast(2, 5)) {
 		args = append(args, "--data-ciphers", defaultCiphers)
 	}
 	for _, extra := range opts.ExtraArgs {
@@ -387,15 +428,19 @@ func (c *Connector) connectLocked(server Server, opts ConnectOptions) (*activeSe
 	c.mu.Lock()
 	c.session = sess
 	c.status = Status{
-		State:  StateConnecting,
-		Server: &srvCopy,
-		Detail: "Awaiting administrator approval...",
+		State:   StateConnecting,
+		Server:  &srvCopy,
+		Detail:  "Awaiting administrator approval...",
+		Warning: dnsWarning,
 	}
 	cb := c.onStatus
 	st := c.snapshotLocked()
 	c.mu.Unlock()
 
 	c.appendLog("INFO", fmt.Sprintf("Connecting to %s (%s - %s)...", server.Hostname, server.Country, server.IP))
+	if dnsWarning != "" {
+		c.appendLog("WARN", dnsWarning)
+	}
 	if cb != nil {
 		cb(st)
 	}
@@ -648,6 +693,17 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 		return
 	}
 
+	if isClosed(sess.connectedCh) {
+		// The tunnel was up and ended without the user asking: traffic is unprotected now.
+		msg := "Connection lost"
+		if exitError != "" {
+			msg = exitError
+		}
+		c.appendLog("WARN", "VPN connection lost: "+msg)
+		c.setDropped(&server, msg)
+		return
+	}
+
 	if sess.timedOut.Load() {
 		c.setError(&server, fmt.Sprintf("Connection timed out after %ds (server unreachable or overloaded)", int(connectTimeout.Seconds())))
 		return
@@ -659,6 +715,24 @@ func (c *Connector) runSession(sess *activeSession, server Server, password stri
 	}
 	c.appendLog("INFO", "VPN connection closed.")
 	c.setDisconnected("")
+}
+
+func isClosed(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// blockIPv6Args is OpenVPN's documented recipe for blocking IPv6 on IPv4-only tunnels: give
+// the tunnel a private IPv6 address, route all IPv6 into it, and answer every IPv6 packet
+// there with "no route to host" instead of letting it bypass the VPN.
+var blockIPv6Args = []string{
+	"--ifconfig-ipv6", "fd15:53b6:dead::2/64", "fd15:53b6:dead::1",
+	"--redirect-gateway", "def1", "ipv6",
+	"--block-ipv6",
 }
 
 func authenticateMgmt(conn net.Conn, r *bufio.Reader, password string) error {
@@ -898,7 +972,12 @@ func (c *Connector) setDisconnected(detail string) {
 	}
 }
 
-func (c *Connector) setError(server *Server, msg string) {
+// setDropped records that an established tunnel ended unexpectedly.
+func (c *Connector) setDropped(server *Server, msg string) { c.setErrorState(server, msg, true) }
+
+func (c *Connector) setError(server *Server, msg string) { c.setErrorState(server, msg, false) }
+
+func (c *Connector) setErrorState(server *Server, msg string, dropped bool) {
 	c.mu.Lock()
 	var srvCopy *Server
 	if server != nil {
@@ -910,6 +989,7 @@ func (c *Connector) setError(server *Server, msg string) {
 		Server:    srvCopy,
 		LastError: msg,
 		Detail:    msg,
+		Dropped:   dropped,
 	}
 	cb := c.onStatus
 	st := c.snapshotLocked()
@@ -964,18 +1044,6 @@ func randomHex(nBytes int) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
-}
-
-func supportsDataCiphers(bin string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	out, _ := buildOpenVPNCmd(ctx, bin, "--version").CombinedOutput()
-	s := string(out)
-	// OpenVPN 2.5+ introduced --data-ciphers.
-	if strings.Contains(s, "OpenVPN 2.4.") || strings.Contains(s, "OpenVPN 2.3.") {
-		return false
-	}
-	return true
 }
 
 func shellQuote(s string) string {

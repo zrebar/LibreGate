@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 func isFlatpak() bool {
@@ -144,33 +145,93 @@ func isAuthCancelled(err error, stderr string) bool {
 	return strings.Contains(lower, "dismissed") || strings.Contains(lower, "not authorized")
 }
 
-// platformDNSArgs returns OpenVPN arguments that prevent DNS leaks on Linux when a
-// trusted system DNS update script is installed.
-func platformDNSArgs(enabled bool) []string {
-	if !enabled || isFlatpak() {
-		return []string{"--script-security", "0"}
+// ipv6Available reports whether the kernel has IPv6 enabled. OpenVPN cannot start with
+// --ifconfig-ipv6 when it is disabled, and there is nothing to leak in that case.
+func ipv6Available() bool {
+	b, err := os.ReadFile("/proc/sys/net/ipv6/conf/all/disable_ipv6")
+	if err != nil {
+		return false
 	}
-	candidates := []string{
-		"/etc/openvpn/update-systemd-resolved",
-		"/etc/openvpn/scripts/update-systemd-resolved",
-		"/usr/libexec/openvpn/update-systemd-resolved",
-		"/etc/openvpn/update-resolv-conf",
+	return strings.TrimSpace(string(b)) != "1"
+}
+
+// platformSecurityArgs returns the OpenVPN --script-security level and DNS arguments, plus a
+// warning when DNS leak protection was requested but cannot work on this system.
+//
+// Level 1 lets OpenVPN run its own built-in helpers (ip, OpenVPN 2.7's dns-updown) but never
+// scripts named in a profile. Level 2 is only used for a trusted, root-owned system DNS script.
+func platformSecurityArgs(dnsProtection bool, v openVPNVersion) ([]string, string) {
+	builtIn := []string{"--script-security", "1"}
+	if !dnsProtection {
+		return builtIn, ""
 	}
-	for _, script := range candidates {
-		info, err := os.Stat(script)
-		if err != nil || info.IsDir() {
-			continue
+	if v.dnsUpdown {
+		// OpenVPN applies the DNS servers the relay pushes. An --up script would disable this.
+		return builtIn, ""
+	}
+	if isFlatpak() {
+		return builtIn, "DNS is not protected: DNS leak protection needs OpenVPN 2.7 or newer on the host"
+	}
+	if script := trustedDNSScript(); script != "" {
+		return []string{
+			"--script-security", "2",
+			"--up", script,
+			"--down", script,
+			"--down-pre",
+		}, ""
+	}
+	return builtIn, "DNS is not protected: install OpenVPN 2.7 or newer (or the update-systemd-resolved script)"
+}
+
+// trustedDNSScript returns a system DNS update script that is safe to run as root and whose
+// dependencies are present, or "" if there is none.
+func trustedDNSScript() string {
+	resolved := dirExists("/run/systemd/resolve")
+	resolvconf := anyExecutable("/sbin/resolvconf", "/usr/sbin/resolvconf", "/usr/bin/resolvconf")
+	candidates := []struct {
+		path   string
+		usable bool
+	}{
+		{"/etc/openvpn/update-systemd-resolved", resolved},
+		{"/etc/openvpn/scripts/update-systemd-resolved", resolved},
+		{"/usr/libexec/openvpn/update-systemd-resolved", resolved},
+		{"/usr/share/openvpn/update-systemd-resolved", resolved},
+		// Debian's script silently does nothing unless resolvconf is installed.
+		{"/etc/openvpn/update-resolv-conf", resolvconf},
+	}
+	for _, c := range candidates {
+		if c.usable && rootOwnedExecutable(c.path) {
+			return c.path
 		}
-		// Require executable and not world-writable.
-		mode := info.Mode().Perm()
-		if mode&0o111 != 0 && mode&0o002 == 0 {
-			return []string{
-				"--script-security", "2",
-				"--up", script,
-				"--down", script,
-				"--down-pre",
-			}
+	}
+	return ""
+}
+
+// rootOwnedExecutable reports whether path is an executable regular file owned by root that
+// only root can modify.
+func rootOwnedExecutable(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st.Uid != 0 {
+		return false
+	}
+	mode := info.Mode().Perm()
+	return mode&0o111 != 0 && mode&0o022 == 0
+}
+
+func dirExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func anyExecutable(paths ...string) bool {
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return true
 		}
 	}
-	return []string{"--script-security", "0"}
+	return false
 }

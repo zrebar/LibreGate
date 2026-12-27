@@ -61,12 +61,67 @@
   <content_rating type="oars-1.1" />
 
   <releases>
-    <release version="0.6.0" date="2026-12-01">
+    <release version="1.0.6" date="2026-12-09">
       <description>
-        <p>Updated application icons and multi-platform packaging support.</p>
+        <p>Desktop entry and metadata fixes for AppImage catalogs.</p>
       </description>
     </release>
-    <release version="0.5.0" date="2026-12-01">
+    <release version="1.0.5" date="2026-12-09">
+      <description>
+        <p>Documentation updates.</p>
+      </description>
+    </release>
+    <release version="1.0.4" date="2026-12-09">
+      <description>
+        <p>AppImage and Flatpak build fixes.</p>
+      </description>
+    </release>
+    <release version="1.0.3" date="2026-12-09">
+      <description>
+        <p>Improved command-line interface and rewritten documentation.</p>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-12-06">
+      <description>
+        <p>Documentation and screenshot updates.</p>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-12-06">
+      <description>
+        <p>Automatic failover between relays, latency testing from your machine, a command-line mode, OpenVPN profile filtering, and a refreshed interface.</p>
+      </description>
+    </release>
+    <release version="0.8.8" date="2026-12-03">
+      <description>
+        <p>Packaging and documentation fixes.</p>
+      </description>
+    </release>
+    <release version="0.8.4" date="2026-12-03">
+      <description>
+        <p>Documentation updates.</p>
+      </description>
+    </release>
+    <release version="0.8.2" date="2026-12-03">
+      <description>
+        <p>Fixed the Windows build.</p>
+      </description>
+    </release>
+    <release version="0.8.1" date="2026-12-03">
+      <description>
+        <p>Universal macOS builds.</p>
+      </description>
+    </release>
+    <release version="0.8.0" date="2026-12-03">
+      <description>
+        <p>Automated release builds and packages for Linux, macOS and Windows, and more icon sizes.</p>
+      </description>
+    </release>
+    <release version="0.6.0" date="2026-12-02">
+      <description>
+        <p>New application icon.</p>
+      </description>
+    </release>
+    <release version="0.5.0" date="2026-11-30">
       <description>
         <p>Redesigned UI with live status bar, search/filter/sorting, OpenVPN management integration, and system tray support.</p>
       </description>

@@ -4,6 +4,7 @@ package vpn
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -41,5 +42,29 @@ func TestFlatpakCommandWrapping(t *testing.T) {
 		if elev.Args[i] != wantElev[i] {
 			t.Fatalf("elev.Args[%d] = %q, want %q", i, elev.Args[i], wantElev[i])
 		}
+	}
+}
+
+func TestLinuxDNSUsesBuiltInHelperOnOpenVPN27(t *testing.T) {
+	t.Setenv("FLATPAK_ID", "")
+	args, warning := platformSecurityArgs(true, openVPNVersion{major: 2, minor: 7, dnsUpdown: true})
+	if warning != "" || len(args) != 2 || args[1] != "1" {
+		t.Fatalf("OpenVPN 2.7 should use its own DNS helper at level 1 with no --up script, got %v %q", args, warning)
+	}
+	if args, warning := platformSecurityArgs(false, openVPNVersion{major: 2, minor: 6}); warning != "" || args[1] != "1" {
+		t.Fatalf("DNS protection off: got %v %q", args, warning)
+	}
+}
+
+func TestRootOwnedExecutable(t *testing.T) {
+	if rootOwnedExecutable("/nonexistent") {
+		t.Fatal("missing file accepted")
+	}
+	p := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 && rootOwnedExecutable(p) {
+		t.Fatal("script owned by a normal user accepted")
 	}
 }

@@ -1,6 +1,7 @@
 package vpn
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -91,5 +92,63 @@ func TestFormatHelpers(t *testing.T) {
 	}
 	if got := FormatDuration(3665 * time.Second); got != "01:01:05" {
 		t.Errorf("FormatDuration = %q, want 01:01:05", got)
+	}
+}
+
+func TestCheckTunnel(t *testing.T) {
+	cases := []struct {
+		public, relay, direct string
+		want                  TunnelVerdict
+	}{
+		{"219.100.37.84", "219.100.37.84", "", TunnelVerified},
+		{"198.51.100.7", "219.100.37.84", "198.51.100.7", TunnelLeaking},
+		{"203.0.113.9", "219.100.37.84", "198.51.100.7", TunnelUnconfirmed},
+		{"203.0.113.9", "219.100.37.84", "", TunnelUnconfirmed},
+		{"", "219.100.37.84", "198.51.100.7", TunnelUnconfirmed},
+	}
+	for _, c := range cases {
+		if got := CheckTunnel(c.public, c.relay, c.direct); got != c.want {
+			t.Fatalf("CheckTunnel(%q, %q, %q) = %v, want %v", c.public, c.relay, c.direct, got, c.want)
+		}
+	}
+}
+
+func TestPingFiguresStaySeparate(t *testing.T) {
+	servers := []Server{
+		{IP: "1", Hostname: "listed-fast", PingMs: 5},
+		{IP: "2", Hostname: "measured-slow", PingMs: 3, LocalPingMs: 280},
+		{IP: "3", Hostname: "no-reply", PingMs: 1, LocalPingMs: PingNoReply},
+		{IP: "4", Hostname: "unknown"},
+		{IP: "5", Hostname: "measured-fast", PingMs: 90, LocalPingMs: 40},
+		{IP: "6", Hostname: "listed-slow", PingMs: 50},
+	}
+	order := func(asc bool) []string {
+		var names []string
+		for _, s := range FilterAndSort(servers, FilterOptions{SortBy: SortByPing, SortAsc: asc}) {
+			names = append(names, s.Hostname)
+		}
+		return names
+	}
+	want := []string{"measured-fast", "measured-slow", "listed-fast", "listed-slow", "unknown", "no-reply"}
+	if got := order(true); !slices.Equal(got, want) {
+		t.Fatalf("ascending: got %v, want %v", got, want)
+	}
+	// Descending reverses within each group but keeps measured figures first
+	// and dead relays last.
+	want = []string{"measured-slow", "measured-fast", "listed-slow", "listed-fast", "unknown", "no-reply"}
+	if got := order(false); !slices.Equal(got, want) {
+		t.Fatalf("descending: got %v, want %v", got, want)
+	}
+
+	noReply := servers[2]
+	if noReply.EffectivePingMs() != 0 || FormatServerPing(noReply) != "no reply" || !noReply.PingMeasured() {
+		t.Fatalf("no-reply server: effective=%d format=%q measured=%v",
+			noReply.EffectivePingMs(), FormatServerPing(noReply), noReply.PingMeasured())
+	}
+	if got := FormatServerPing(servers[1]); got != "280 ms" {
+		t.Fatalf("measured server shows %q, want 280 ms", got)
+	}
+	if got := FormatServerPing(servers[0]); got != "5 ms" || servers[0].PingMeasured() {
+		t.Fatalf("listed server shows %q (measured=%v)", got, servers[0].PingMeasured())
 	}
 }

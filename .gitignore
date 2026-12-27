@@ -15,6 +15,7 @@ coverage.*
 *.ovpn
 vpnlist.json
 servers.json
+servers.json.gz
 mgmt.auth
 
 # IDE & Editor files

@@ -74,10 +74,17 @@ func isAuthCancelled(err error, stderr string) bool {
 	return strings.Contains(lower, "canceled by the user") || strings.Contains(lower, "cancelled")
 }
 
-func platformDNSArgs(enabled bool) []string {
-	args := []string{"--script-security", "0"}
-	if enabled {
+// ipv6Available reports whether IPv6 may be in use; assume it is.
+func ipv6Available() bool { return true }
+
+// platformSecurityArgs returns the OpenVPN --script-security level and DNS arguments.
+//
+// Level 1 lets OpenVPN run netsh, route and ipconfig, which it needs for the Wintun and DCO
+// drivers; scripts named in a profile still need level 2 and never run.
+func platformSecurityArgs(dnsProtection bool, _ openVPNVersion) ([]string, string) {
+	args := []string{"--script-security", "1"}
+	if dnsProtection {
 		args = append(args, "--block-outside-dns")
 	}
-	return args
+	return args, ""
 }

@@ -1,5 +1,5 @@
 cask "libregate" do
-  version "0.6.0"
+  version "1.0.6"
   sha256 :no_check
 
   url "https://github.com/zrebar/LibreGate/releases/download/v#{version}/LibreGate-v#{version}-macos-universal.dmg"

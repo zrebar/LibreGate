@@ -1,8 +1,8 @@
 ; Inno Setup script for LibreGate Windows Installer
-; Build via: iscc /DAppVersion=0.6.0 /DBinaryPath=dist\libregate.exe /DOutputDir=dist packaging\windows\libregate.iss
+; Build via: iscc /DAppVersion=1.0.6 /DBinaryPath=dist\libregate.exe /DOutputDir=dist packaging\windows\libregate.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #define AppVersion "1.0.6"
 #endif
 #ifndef BinaryPath
   #define BinaryPath "..\..\dist\libregate.exe"

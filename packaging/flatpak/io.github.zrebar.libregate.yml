@@ -32,7 +32,7 @@ modules:
   - name: libregate
     buildsystem: simple
     build-commands:
-      - go build -ldflags "-s -w -X main.Version=${FLATPAK_BUILDER_VERSION:-v0.6.0}" -o /app/bin/libregate ./cmd/libregate
+      - go build -ldflags "-s -w -X main.Version=${FLATPAK_BUILDER_VERSION:-v1.0.6}" -o /app/bin/libregate ./cmd/libregate
       - install -Dm644 packaging/linux/io.github.zrebar.libregate.desktop /app/share/applications/io.github.zrebar.libregate.desktop
       - install -Dm644 packaging/linux/io.github.zrebar.libregate.metainfo.xml /app/share/metainfo/io.github.zrebar.libregate.metainfo.xml
       - install -Dm644 assets/icon-16.png /app/share/icons/hicolor/16x16/apps/io.github.zrebar.libregate.png
