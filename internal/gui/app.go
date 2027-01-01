@@ -23,6 +23,11 @@ import (
 
 const appID = "io.github.zrebar.libregate"
 
+// windowTitle doubles as the X11 WM_CLASS, which desktops use to find the
+// launcher (and its icon). Keep it ASCII and equal to StartupWMClass in
+// packaging/linux/io.github.zrebar.libregate.desktop.
+const windowTitle = "LibreGate"
+
 // App orchestrates the LibreGate desktop window, system tray, and VPN lifecycle.
 type App struct {
 	cfg       *config.Config
@@ -86,7 +91,7 @@ func (a *App) Run() error {
 	vpn.CleanupStaleRuntimeFiles()
 
 	snap := a.cfg.Snapshot()
-	a.window = a.fyneApp.NewWindow("LibreGate — Open-Source VPN Client")
+	a.window = a.fyneApp.NewWindow(windowTitle)
 	a.window.SetIcon(a.iconRes)
 	a.window.Resize(fyne.NewSize(snap.WindowWidth, snap.WindowHeight))
 	a.window.CenterOnScreen()

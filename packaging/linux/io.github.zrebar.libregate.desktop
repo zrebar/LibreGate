@@ -10,4 +10,4 @@ Terminal=false
 Categories=Network;
 Keywords=vpn;vpngate;openvpn;privacy;network;tunnel;
 StartupNotify=true
-StartupWMClass=libregate
+StartupWMClass=LibreGate

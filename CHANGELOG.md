@@ -29,6 +29,7 @@ All notable changes to LibreGate are documented in this file.
 - Light theme: speed, ping, "no reply", throughput, log-level and gray text used colors as faint as 1.6:1 against their background. They now use darker shades that read at 4.5:1 or better on every surface, including hovered and selected rows. In the dark theme, red text is slightly lighter for the same reason; a test now checks these ratios.
 - Quick Connect no longer silently ignores filters that match nothing (connecting you to the best server in any country); it asks first.
 - Deleting an imported profile now asks for confirmation, and the details footer no longer keeps showing the deleted profile.
+- Linux: the dock showed a generic icon and a garbled name ("LibreGate â██ Open-Source VPN Client") on X11 and XWayland, because the window could not be matched to its launcher. The window title is now just "LibreGate".
 - Linux release builds are made on Ubuntu 22.04 (glibc 2.35), so the AppImage and packages run on older distributions.
 
 ## [1.0.6] - 2026-12-09
